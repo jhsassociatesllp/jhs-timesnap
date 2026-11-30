@@ -170,7 +170,7 @@ const ExHandover = {
     box.classList.remove('show');
     if (r.busy) { cb.checked = !on; return; }
     if (on) {
-      if (!this.pool) { cb.checked = false; box.textContent = 'Upload a signature in the "Upload a Signature" card first, then tick the rows.'; box.classList.add('show'); return; }
+      if (!this.pool) { cb.checked = false; await this.alertSignature([], 'Upload your signature in the \u201cUpload a Signature\u201d section below first, then tick \u201cAdd signature\u201d.'); return; }
       await this.select(key, this.pool);
     } else if (r.sig) {
       this.rowError(key, '');
@@ -244,11 +244,17 @@ const ExHandover = {
     });
   },
 
-  /** Popup (not the browser's alert): a signature is required for every row answered Yes. Resolves when the person presses OK. */
-  alertSignature(names) {
+  /** Popup (not the browser's alert). Without `message`: a signature is required for the listed rows answered Yes; with `message`:
+      that text only (e.g. 'Add signature' ticked before a signature was uploaded). Resolves when the person presses OK. */
+  alertText: null,
+  alertSignature(names, message) {
     return new Promise(resolve => {
       const box = this.$('hoAlert'), list = this.$('hoAlertList'), ok = this.$('hoAlertOk');
       list.innerHTML = ''; names.forEach(n => list.appendChild(this.el('li', '', n)));
+      const text = box.querySelector('p');
+      if (this.alertText === null) this.alertText = text.innerHTML;       // the wording written in the page
+      if (message) text.textContent = message; else text.innerHTML = this.alertText;
+      list.hidden = !names.length;
       const finish = () => { box.hidden = true; ok.removeEventListener('click', finish); document.removeEventListener('keydown', onKey); box.removeEventListener('mousedown', onBack); resolve(); };
       const onKey = e => { if (e.key === 'Escape' || e.key === 'Enter') { e.stopPropagation(); finish(); } };
       const onBack = e => { if (e.target === box) finish(); };
