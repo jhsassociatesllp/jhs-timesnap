@@ -305,3 +305,22 @@ The HR Clearance form's "HR Sign" label is now "HR Signature". HR representative
 
 **Q23 reason.** If the employee answers **No** to Q23 ("Would you recommend the company...?") a "Please tell us why" box opens and is required (`exit_interview.recommend_reason`; server rule: `Please tell us why you would not recommend the company (Q23)`); the reason is cleared when the answer is Yes. It is shown to the Reporting Manager, on the approvals page and in the PDF (employee and HR copy are the same document).
 A Reporting Manager who opens Employee Exit Management now stays on `/exit-management` (the one-time jump to `/exit-management/manager` was removed); the team and applications are one click away in the My Team Member Details tab.
+
+## Control Panel > Employee Exit Management (admin)
+
+Page `/exit-management-admin` (`admin.html`, `js/admin.js`, `css/admin.css`), API `backend/exit_management/admin.py` under `/api/exit-management/admin`.
+**Access:** the `exit_management` Control Panel module (Manage Module Access > "Employee Exit Management"). As for the other admin modules, access managers and super admins have it automatically.
+
+| Tab | Shows |
+|---|---|
+| Dashboard | KPI *Total Employee Exit* (submitted exit forms), KPI *Abscond Count* (`exit_abscond` records), bar chart of exit forms per Partner; clicking a Partner bar shows the count per Reporting Manager in the same chart card (*Back to Partners* returns) (`GET /dashboard`) |
+| Employee Exit Details | Only forms whose whole process is complete: Emp Code, Emp Name, Reporting Manager, Partner, Resignation Date, Last Working Date (`GET /exits`, `GET /exits/excel`) |
+| Abscond Details | Emp Code, Emp Name, Reporting Manager, Partner, Joining Date (filled from `Date of Joining` when the employee is in the records, otherwise typed by the admin) and Abscond Date (typed by the admin, optional) and Remark; a record belongs to the payroll of its Abscond Date, or of the day it was added when there is none (`GET /abscond`, `GET /abscond/excel`) |
+
+**Payroll:** a drop-down above the tabs filters all three tabs and both Excel files by payroll (21st - 20th, named by the month it ends in; `?payroll=2026-12`, default the current one; `GET /payrolls`). A record belongs to the payroll of its Last Working Date (without one: Resignation Date, then the day it was submitted / added). The drop-down offers the current payroll, the 11 before it, and any other payroll that has records.
+
+**Download Master Excel** (right end of the tab bar on the Employee Exit Details and Abscond Details tabs, `GET /master/excel`): one file for all payrolls with the sheets *Dashboard* (Total Employee Exit and Abscond Count per payroll with totals, and exit forms per Partner and Reporting Manager), *Employee Exit Details* (completed exits) and *Abscond Details*.
+
+**Add Abscond:** the admin enters the employee code (`GET /abscond/lookup/{code}`). If the code is in `Employee_details` (or `Timesheet_data`), name, Reporting Manager and Partner are filled and cannot be overridden (the server re-reads them on save). If the code is not found, the details are typed in. A remark is required and can be edited later in the table (`PUT /abscond/{id}`). An employee who has submitted the Employee Exit Form (any stage) is not an abscond and cannot be added (409; a draft does not count). One record per employee code (collection `exit_abscond`, unique `empid`); there is no delete button. Employee and timesheet data is only read.
+
+Additions made in shared files: `access_manager/router.py` (module name), `static/control_panel.html` (card), `main.py` (page route, no-store).

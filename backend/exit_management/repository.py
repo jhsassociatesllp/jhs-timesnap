@@ -37,6 +37,9 @@ DEFAULT_IT_APPROVERS = ("JHS722", "JHS1474", "JHS1551")
 hr_approvers = db["hr_clearance_approvers"]
 DEFAULT_HR_APPROVERS = ("JHS1423", "JHS911")
 
+# Employees HR recorded as absconded (Control Panel > Employee Exit Management): one document per employee code.
+abscond = db["exit_abscond"]
+
 SIGNATURE_BUCKET = "signature_files"
 signature_bucket = gridfs.GridFSBucket(db, bucket_name=SIGNATURE_BUCKET)
 _indexes_ready = False
@@ -55,6 +58,11 @@ def ensure_indexes() -> None:
         approvers.create_index([("stage", ASCENDING), ("empid", ASCENDING)], unique=True, name="uniq_stage_empid")
         it_approvers.create_index([("empid", ASCENDING)], unique=True, name="uniq_it_empid")
         hr_approvers.create_index([("empid", ASCENDING)], unique=True, name="uniq_hr_empid")
+        try:
+            abscond.drop_index("uniq_abscond_code")       # left by a reverted change (optional employee code)
+        except PyMongoError:
+            pass
+        abscond.create_index([("empid", ASCENDING)], unique=True, name="uniq_abscond_empid")
         db[SIGNATURE_BUCKET + ".files"].create_index([("metadata.employee_id", ASCENDING)], name="signature_employee")
         _indexes_ready = True
     except PyMongoError:
@@ -80,6 +88,25 @@ def hr_approver_ids() -> set:
 def find_employee(empid: str) -> Optional[dict]:
     """The employee's row in the shared Employee_details collection (read-only)."""
     return employee_details_collection.find_one({"EmpID": empid})
+
+
+def find_employees(codes) -> dict:
+    """{EmpID: Employee_details row} for several employees with one query (read-only)."""
+    codes = [c for c in codes if c]
+    if not codes:
+        return {}
+    return {d.get("EmpID"): d for d in employee_details_collection.find({"EmpID": {"$in": codes}})}
+
+
+def find_timesheet_employee(empid: str) -> Optional[dict]:
+    """The employee's record in the Timesheet data (read-only) - used when Employee_details no longer has them."""
+    return db["Timesheet_data"].find_one({"employeeId": empid}, {"employeeName": 1, "partner": 1, "reportingManager": 1})
+
+
+def last_timesheet_date(empid: str) -> str:
+    """Date (YYYY-MM-DD) of the employee's latest timesheet entry (read-only), or ""."""
+    row = db["timesheet_entries"].find_one({"employee_id": empid}, {"date": 1}, sort=[("date", -1)])
+    return str((row or {}).get("date") or "")
 
 
 def find_form(empid: str) -> Optional[dict]:

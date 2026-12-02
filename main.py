@@ -128,7 +128,8 @@ _NO_STORE_PATHS      = {"/", "/login", "/modules", "/timesheet", "/appraisal",
                          "/exit-management/manager", "/exit-management/handover",
                          "/exit-management/it-clearance", "/exit-management/it-form",
                          "/exit-management/hr-clearance", "/exit-management/hr-form",
-                         "/exit-management/exit-form-view"}
+                         "/exit-management/exit-form-view",
+                         "/exit-management-admin"}
 
 @app.middleware("http")
 async def cache_control_middleware(request: Request, call_next):
@@ -407,6 +408,10 @@ def exit_management_hr_form_page():
 @app.get("/exit-management/exit-form-view", response_class=FileResponse)   # ← an employee's filled exit form (read-only, for their Reporting Manager)
 def exit_management_exit_form_view_page():
     return FileResponse(os.path.join(static_root, "exit_management", "exit_view.html"))
+
+@app.get("/exit-management-admin", response_class=FileResponse)   # ← Employee Exit Management admin (control panel)
+def exit_management_admin_page():
+    return FileResponse(os.path.join(static_root, "exit_management", "admin.html"))
 
 @app.get("/exit-management/approvals", response_class=FileResponse)   # ← Approvals (reporting manager / IT / HR)
 def exit_management_approvals_page():

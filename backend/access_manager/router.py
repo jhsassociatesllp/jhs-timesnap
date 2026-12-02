@@ -33,6 +33,7 @@ MODULES = {
     "compliance_calendar": "Compliance Calendar",
     "employee_form": "Employee Application Form",
     "declaration":   "Employee Declaration",
+    "exit_management": "Employee Exit Management",
 }
 _COLLECTION_MODULES = [m for m in MODULES if m != "declaration"]
 

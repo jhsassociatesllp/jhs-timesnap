@@ -72,6 +72,8 @@ def api(monkeypatch):
     tdb["it_clearance_approvers"].delete_many({})
     tdb["hr_clearance_approvers"].delete_many({})
     monkeypatch.setattr(repo, "hr_approvers", tdb["hr_clearance_approvers"])
+    tdb["exit_abscond"].delete_many({})
+    monkeypatch.setattr(repo, "abscond", tdb["exit_abscond"])
     monkeypatch.setattr(repo, "approvers", tdb["exit_approvers"])
     monkeypatch.setattr(repo, "it_approvers", tdb["it_clearance_approvers"])
     monkeypatch.setattr(repo, "collection", tdb["exist_form"])
@@ -91,7 +93,7 @@ def api(monkeypatch):
     client.files = tdb["signature_files.files"]
     client.chunks = tdb["signature_files.chunks"]
     yield client
-    for c in ("exist_form", "signature_files.files", "signature_files.chunks", "exit_approvers", "it_clearance_approvers", "hr_clearance_approvers"):
+    for c in ("exist_form", "signature_files.files", "signature_files.chunks", "exit_approvers", "it_clearance_approvers", "hr_clearance_approvers", "exit_abscond"):
         tdb[c].delete_many({})
 
 
