@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 
 from backend.auth import get_current_user
-from backend.exit_management import approvals, hr_clearance, it_clearance, manager, notify, pdf_export, service, signature
+from backend.exit_management import admin, approvals, hr_clearance, it_clearance, manager, notify, pdf_export, service, signature
 from backend.exit_management.schemas import ExitFormPayload, HandoverPayload, HrPayload, ItPayload, RejectPayload
 
 PREFIX = "/api/exit-management"
@@ -30,6 +30,8 @@ class _SizeLimitedRoute(APIRoute):
 
         return handler
 
+
+router.include_router(admin.router)        # /admin/...: the Control Panel screens (dashboard, exit details, abscond)
 
 upload_router = APIRouter(route_class=_SizeLimitedRoute)   # no prefix: included into `router`, which has it
 

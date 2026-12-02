@@ -53,6 +53,7 @@ def employee_details(empid: str) -> dict:
         "joining_date": to_iso_date(emp.get("Date of Joining")),
         "reporting_to": emp.get("ReportingEmpName") or "",
         "reporting_code": emp.get("ReportingEmpCode") or "",     # used to route the first approval
+        "partner": emp.get("Partner") or "",
     }
     labels = {"employee_name": "Full name", "designation": "Designation",
               "joining_date": "Joining date", "reporting_to": "Reporting to"}
@@ -65,6 +66,7 @@ def _stored_details(emp: dict, p: ExitFormPayload) -> dict:
     return {
         "code": emp["code"], "designation": emp["designation"], "joining_date": emp["joining_date"],
         "reporting_to": emp["reporting_to"],
+        "reporting_code": emp.get("reporting_code", ""), "partner": emp.get("partner", ""),   # kept for the admin screens
         "resignation_date": p.resignation_date or "",
         "last_working_date": p.last_working_date or "",
     }
