@@ -81,7 +81,7 @@ def build_html(item: str, url: str) -> str:
         f'<tr><td width="28" height="28" align="center" valign="middle" bgcolor="{colour}" style="background-color:{colour};border-radius:14px;'
         f'font-family:{FONT};font-size:13px;font-weight:700;color:#ffffff;">{n}</td></tr></table></td>'
         f'<td valign="middle" style="padding:7px 0;font-family:{FONT};font-size:14px;line-height:20px;color:#374151;">{text}</td></tr>'
-        for n, text in enumerate(("Click the button below", "Enter the one-time code we mail to you", last), 1))
+        for n, text in enumerate(("Click the button below", last), 1))
     rows = f"""<tr><td align="center" style="padding:30px 36px 6px 36px;font-family:{FONT};font-size:16px;line-height:25px;">
     <div style="font-size:20px;font-weight:700;padding-bottom:8px;">Hello!</div>{ask}
   </td></tr>
@@ -100,27 +100,6 @@ def build_html(item: str, url: str) -> str:
 def send(recipient: str, item: str, url: str) -> str:
     """The mail with the person's link. -> "" when accepted, otherwise a message saying why not. Never raises."""
     return _graph_mail(recipient, f"{LOOK[item][2]} — JHS Associates", build_html(item, url))
-
-
-def build_code_html(item: str, code: str, minutes: int) -> str:
-    colour, soft, title = LOOK[item][:3]
-    rows = f"""<tr><td align="center" style="padding:30px 36px 8px 36px;font-family:{FONT};font-size:16px;line-height:25px;">
-    Enter this one-time code to open your link.
-  </td></tr>
-  <tr><td align="center" style="padding:12px 36px;">
-    <table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="{soft}" style="background-color:{soft};border:2px dashed {colour};border-radius:12px;">
-     <tr><td style="padding:14px 34px;font-family:Consolas,monospace;font-size:34px;font-weight:700;letter-spacing:10px;color:{colour};">{html.escape(code)}</td></tr>
-    </table>
-  </td></tr>
-  <tr><td align="center" style="padding:6px 36px 26px 36px;font-family:{FONT};font-size:13px;line-height:20px;color:#6b7280;">
-    It works for {minutes} minutes. Do not share it.<br>If you did not ask for it, you can ignore this mail.
-  </td></tr>"""
-    return _shell(colour, soft, title, "Your one-time code", rows)
-
-
-def send_code(recipient: str, item: str, code: str, minutes: int) -> str:
-    """The one-time code that opens the link. Same return value as send()."""
-    return _graph_mail(recipient, f"Your one-time code — {item}", build_code_html(item, code, minutes))
 
 
 def _graph_mail(recipient: str, subject: str, body: str) -> str:
@@ -143,7 +122,7 @@ def _graph_mail(recipient: str, subject: str, body: str) -> str:
             json={"message": {"subject": subject,
                               "body": {"contentType": "HTML", "content": body},
                               "toRecipients": [{"emailAddress": {"address": recipient}}]},
-                  "saveToSentItems": False if "one-time code" in subject else True},
+                  "saveToSentItems": True},
             headers={"Authorization": f"Bearer {token.json()['access_token']}"},
             timeout=20,
         )

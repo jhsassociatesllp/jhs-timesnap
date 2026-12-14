@@ -26,16 +26,6 @@
     <div class="hdr"><h1 id="title">Acknowledgement</h1><p>JHS Associates</p></div>
     <div class="body">
       <div class="done" id="msg">Loading…</div>
-      <form id="gate" hidden novalidate>
-        <p style="margin-bottom:1rem">To open this link, we will mail a one-time code to <strong id="gateWho"></strong>.</p>
-        <button class="btn btn-ghost" type="button" id="sendCode">Send me the code</button>
-        <div class="form-group" id="otpBox" hidden style="margin-top:1.2rem">
-          <label for="otp">6-digit code</label>
-          <input class="fi" id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
-        </div>
-        <div class="err" id="gateErr"></div>
-        <div class="actions" id="gateActions" hidden><button class="btn btn-pri" id="verify" type="submit">Verify</button></div>
-      </form>
       <form id="form" hidden novalidate>
         <p style="color:var(--muted);font-size:.86rem;margin-bottom:1rem" id="who"></p>
         <p class="q" id="question"></p>
@@ -77,42 +67,13 @@ const [, , kind, key] = location.pathname.split('/');
 const API = `/acknowledgement/form/${encodeURIComponent(kind)}/${encodeURIComponent(key)}`;
 const $ = id => document.getElementById(id);
 
-function finish(text){ $('gate').hidden = true; $('form').hidden = true; $('card').hidden = true; $('msg').hidden = false; $('msg').textContent = text; }
-// The key for the right code is kept for this tab only, so a reload does not ask again.
-const STORE = 'ack:' + key;
-let info = null;
-async function call(opts = {}, path = ''){
-  const headers = {...(opts.headers || {}), 'X-Access-Key': sessionStorage.getItem(STORE) || ''};
-  const r = await fetch(API + path, {...opts, headers});
+function finish(text){ $('form').hidden = true; $('card').hidden = true; $('msg').hidden = false; $('msg').textContent = text; }
+async function call(opts){
+  const r = await fetch(API, opts);
   const d = await r.json().catch(()=>({}));
-  if (r.status === 401) { sessionStorage.removeItem(STORE); showGate(); }
   if (!r.ok) throw new Error(typeof d.detail==='string' ? d.detail : 'Something went wrong. Please try again.');
   return d;
 }
-function showGate(){
-  $('form').hidden = true; $('card').hidden = true; $('msg').hidden = true;
-  $('gateWho').textContent = info.email; $('gate').hidden = false;
-}
-const post = body => ({method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
-$('sendCode').onclick = async () => {
-  $('sendCode').disabled = true; $('gateErr').textContent = '';
-  try {
-    await call({method:'POST'}, '/code');
-    $('otpBox').hidden = false; $('gateActions').hidden = false; $('otp').value = ''; $('otp').focus();
-    $('sendCode').textContent = 'Send a new code';
-    setTimeout(() => { $('sendCode').disabled = false; }, 60000);
-  } catch (ex) { $('gateErr').textContent = ex.message; $('sendCode').disabled = false; }
-};
-$('gate').onsubmit = async e => {
-  e.preventDefault();
-  if (!/^\d{6}$/.test($('otp').value.trim())) { $('gateErr').textContent = 'Enter the 6-digit code.'; return; }
-  $('verify').disabled = true; $('gateErr').textContent = '';
-  try {
-    sessionStorage.setItem(STORE, (await call(post({code: $('otp').value}), '/verify')).key);
-    openForm();
-  } catch (ex) { $('gateErr').textContent = ex.message; }
-  $('verify').disabled = false;
-};
 // Yes and No are check boxes, but only one can be ticked.
 for (const [a, b] of [['yes','no'], ['no','yes']]) {
   $(a).onchange = () => { if ($(a).checked) $(b).checked = false; $('dateBox').hidden = !$('yes').checked; $('err').textContent = ''; };
@@ -128,7 +89,7 @@ $('form').onsubmit = async e => {
     await call({method:'POST', headers:{'Content-Type':'application/json'},
                 body: JSON.stringify({received: yes, emp_code: $('code').value, received_date: yes ? $('date').value : null})});
     finish('Thank you. Your answer has been recorded.');
-  } catch (ex) { $('err').textContent = $('gateErr').textContent = ex.message; $('submit').disabled = false; }
+  } catch (ex) { $('err').textContent = ex.message; $('submit').disabled = false; }
 };
 $('card').onsubmit = async e => {
   e.preventDefault();
@@ -139,20 +100,15 @@ $('card').onsubmit = async e => {
   try {
     await call({method:'POST', body: new FormData($('card'))});
     finish('Thank you. Your details have been submitted.');
-  } catch (ex) { $('cardErr').textContent = $('gateErr').textContent = ex.message; $('cardSubmit').disabled = false; }
+  } catch (ex) { $('cardErr').textContent = ex.message; $('cardSubmit').disabled = false; }
 };
-function openForm(){
-  $('gate').hidden = true; $('msg').hidden = true; $('gateErr').textContent = '';
-  $(kind === 'id-card-form' ? 'card' : 'form').hidden = false;
-}
 call().then(d => {
-  info = d;
   const isCard = kind === 'id-card-form';
   $('title').textContent = isCard ? d.item : `${d.item} Acknowledgement`;
   if (d.status !== 'pending') { finish('Your answer has already been recorded. Thank you.'); return; }
   if (isCard) { for (const g of d.blood_groups) $('blood_group').add(new Option(g, g)); $('cardWho').textContent = d.email; }
   else { $('who').textContent = d.email; $('question').textContent = `Did you receive your ${d.item}?`; $('date').max = d.today; }
-  if (sessionStorage.getItem(STORE)) openForm(); else showGate();
+  $('msg').hidden = true; $(isCard ? 'card' : 'form').hidden = false;
 }).catch(e => finish(e.message));
 </script>
 </body>

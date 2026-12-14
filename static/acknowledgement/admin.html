@@ -10,6 +10,19 @@
   <link rel="stylesheet" href="/static/buddy_referral/theme.css" />
   <style>
     .tabs{overflow-y:hidden}
+    .pv-bg{position:fixed;inset:0;background:rgba(44,62,80,.6);z-index:500;display:none;align-items:flex-start;justify-content:center;padding:1.5rem .8rem;overflow-y:auto}
+    .pv-bg.open{display:flex}
+    .pv{background:#fff;border-radius:16px;width:100%;max-width:640px;box-shadow:var(--sh-l);overflow:hidden}
+    .pv-head{background:var(--pg);color:#fff;display:flex;justify-content:space-between;align-items:center;padding:1rem 1.4rem}
+    .pv-head button{background:rgba(255,255,255,.18);border:none;color:#fff;width:32px;height:32px;border-radius:8px;cursor:pointer}
+    .pv-body{padding:1.4rem}
+    .pv-photo{text-align:center;margin-bottom:1.2rem;color:var(--muted);font-size:.85rem}
+    .pv-photo img{max-width:160px;max-height:200px;border-radius:10px;border:2px solid var(--border)}
+    .pv-grid{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
+    .pv-item{border:2px solid var(--border);border-radius:10px;padding:.55rem .8rem;word-break:break-word}
+    .pv-item span{display:block;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
+    .pv-foot{display:flex;flex-wrap:wrap;gap:.7rem;justify-content:flex-end;padding:1rem 1.4rem;border-top:2px solid var(--border)}
+    @media(max-width:560px){.pv-grid{grid-template-columns:1fr}.pv-foot .btn{width:100%;justify-content:center}}
     .wrap{max-width:1280px}
     table.t td{white-space:nowrap}
     .send-row{display:grid;grid-template-columns:1fr auto;gap:1rem;align-items:end}
@@ -64,6 +77,19 @@
     </div>
   </div>
 </div>
+<div class="pv-bg" id="preview">
+  <div class="pv" role="dialog" aria-modal="true" aria-label="ID card form">
+    <div class="pv-head"><b><i class="fas fa-address-card"></i> ID Card Form</b><button type="button" onclick="closePreview()" aria-label="Close"><i class="fas fa-times"></i></button></div>
+    <div class="pv-body">
+      <div class="pv-photo" id="pvPhoto"></div>
+      <div class="pv-grid" id="pvFields"></div>
+    </div>
+    <div class="pv-foot">
+      <button class="btn btn-pri" type="button" id="pvForm"><i class="fas fa-file-pdf"></i> Download form</button>
+      <button class="btn btn-ghost" type="button" id="pvImage"><i class="fas fa-image"></i> Download photo</button>
+    </div>
+  </div>
+</div>
 <div class="toast-wrap" id="toastWrap"></div>
 
 <script>
@@ -80,10 +106,9 @@ const COMMON_END = [['Answered on', r => esc(day(r.responded_at))], ['Last sent'
 const ACK_COLS = [['E-mail', r => esc(r.email)], ['Employee code', r => text(r.emp_code)], ['Status', r => PILL[r.status] || esc(r.status)],
   ['Date received', r => esc(day(r.received_date))], ...COMMON_END];
 const FORM_COLS = [['E-mail', r => esc(r.email)], ['Status', r => PILL[r.status] || esc(r.status)], ['Employee code', r => text(r.emp_code)],
-  ['Name', r => text(r.name)], ['Reporting partner', r => text(r.reporting_partner)], ['Phone', r => text(r.phone)],
-  ['Date of joining', r => esc(day(r.date_of_joining))], ['Emergency contact', r => text(r.emergency_contact)], ['Blood group', r => text(r.blood_group)],
-  ['Photo', r => r.photo_name ? `<button class="btn btn-ghost btn-sm" data-photo="${esc(r.id)}" data-name="${esc(r.photo_name)}"><i class="fas fa-download"></i> Photo</button>` : '—'],
-  ...COMMON_END];
+  ['Name', r => text(r.name)], ['Answered on', r => esc(day(r.responded_at))], ['Last sent', r => esc(day(r.sent_at))],
+  ['', r => (r.status==='submitted' ? `<button class="btn btn-pri btn-sm" data-preview="${esc(r.id)}"><i class="fas fa-eye"></i> Preview</button> ` : '')
+    + `<button class="btn btn-ghost btn-sm" data-email="${esc(r.email)}">Send again</button>`]];
 let kind = 'id-card', rows = [], sending = false;
 
 function logout(){ localStorage.clear(); sessionStorage.clear(); window.location.href='/login'; }
@@ -127,12 +152,42 @@ function render(){
     ? list.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length}"><div class="empty"><i class="fas fa-envelope-open-text"></i>${rows.length?'No matches.':'Nothing sent yet.'}</div></td></tr>`;
 }
-async function downloadPhoto(id, name){
-  const r = await fetch('/acknowledgement/admin/id-card-form/photo/' + encodeURIComponent(id), {headers: AUTH});
-  if (!r.ok) throw new Error('Could not download the photo');
-  const url = URL.createObjectURL(await r.blob()), link = document.createElement('a');
-  link.href = url; link.download = name; link.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+const PREVIEW_FIELDS = [['Name','name'], ['Reporting partner','reporting_partner'], ['Phone number','phone'], ['Date of joining','date_of_joining'],
+  ['Emergency contact number','emergency_contact'], ['Employee code','emp_code'], ['Blood group','blood_group'], ['E-mail','email']];
+let shown = null, photoUrl = '';
+
+async function fetchFile(what, id){
+  const r = await fetch(`/acknowledgement/admin/id-card-form/${what}/${encodeURIComponent(id)}`, {headers: AUTH});
+  if (!r.ok) throw new Error(`Could not download the ${what === 'pdf' ? 'form' : 'photo'}`);
+  return r.blob();
+}
+async function download(what){
+  const row = shown, base = [row.emp_code, row.name].filter(Boolean).join('_').replace(/[^A-Za-z0-9]+/g, '_');
+  const name = what === 'pdf' ? `IDCard_Form_${base}.pdf` : `IDCard_Photo_${base}.${row.photo_name.split('.').pop().toLowerCase()}`;
+  const url = URL.createObjectURL(await fetchFile(what, row.id)), link = document.createElement('a');
+  link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);        // phones start the download a little later
+}
+async function openPreview(id){
+  const row = rows.find(r => r.id === id);
+  if (!row) return;
+  closePreview(); shown = row;
+  document.getElementById('pvFields').innerHTML = PREVIEW_FIELDS.map(([label, key]) =>
+    `<div class="pv-item"><span>${label}</span><b>${esc(key === 'date_of_joining' ? day(row[key]) : row[key] || '—')}</b></div>`).join('');
+  const box = document.getElementById('pvPhoto');
+  box.textContent = 'Loading photo…';
+  document.getElementById('preview').classList.add('open');
+  const ext = row.photo_name.split('.').pop().toLowerCase();
+  if (!['jpg','jpeg','png','webp'].includes(ext)) { box.textContent = `${row.photo_name} (no preview for this file type)`; return; }
+  const blob = await fetchFile('photo', id);
+  if (shown !== row) return;                                // closed or another one opened meanwhile
+  photoUrl = URL.createObjectURL(blob);
+  const img = document.createElement('img'); img.src = photoUrl; img.alt = 'Passport size photo';
+  box.replaceChildren(img);
+}
+function closePreview(){
+  document.getElementById('preview').classList.remove('open'); shown = null;
+  if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = ''; }
 }
 async function sendMail(email){
   email = email.trim();
@@ -156,10 +211,14 @@ function showTab(k){
 }
 document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.kind).catch(e=>toast(e.message,'error')));
 document.getElementById('rows').addEventListener('click', e => {
-  const again = e.target.closest('[data-email]'), photo = e.target.closest('[data-photo]');
+  const again = e.target.closest('[data-email]'), view = e.target.closest('[data-preview]');
   if (again) sendMail(again.dataset.email);
-  if (photo) downloadPhoto(photo.dataset.photo, photo.dataset.name).catch(ex => toast(ex.message, 'error'));
+  if (view) openPreview(view.dataset.preview).catch(ex => toast(ex.message, 'error'));
 });
+document.getElementById('preview').addEventListener('click', e => { if (e.target.id === 'preview') closePreview(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(); });
+for (const [id, what] of [['pvForm','pdf'], ['pvImage','photo']])
+  document.getElementById(id).onclick = () => download(what).catch(ex => toast(ex.message, 'error'));
 showTab('id-card').then(()=>{document.getElementById('ls').style.display='none';document.getElementById('app').style.display='block';})
   .catch(e=>{ document.getElementById('ls').textContent = e.message; });
 </script>

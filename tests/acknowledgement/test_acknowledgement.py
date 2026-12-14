@@ -7,26 +7,12 @@ from backend.acknowledgement import mailer, router as ack
 from backend.auth import get_current_user
 
 
-CODES = []
-
-
-def unlock(client, url):
-    """Pass the one-time code step for a link -> the header its submit needs."""
-    assert client.post(url + "/code").status_code == 200
-    r = client.post(url + "/verify", json={"code": CODES[0][-1]})
-    assert r.status_code == 200
-    return {"X-Access-Key": r.json()["key"]}
-
-
 @pytest.fixture
 def env(monkeypatch):
     for _, coll in ack.KINDS.values():
         coll.delete_many({})
     sent = []
     monkeypatch.setattr(mailer, "send", lambda to, item, url: sent.append((to, item, url)) or "")
-    codes = []
-    monkeypatch.setattr(mailer, "send_code", lambda to, item, code, minutes: codes.append(code) or "")
-    CODES[:] = [codes]
     monkeypatch.setattr(ack, "has_admin_module", lambda empid, key: empid == "JHS1")
     monkeypatch.delenv("ACK_BASE_URL", raising=False)
     monkeypatch.setenv("APP_BASE_URL", "https://production.test")       # must be ignored
@@ -49,8 +35,6 @@ def test_send_and_answer(env, kind, collection):
 
     url = f"/acknowledgement/form/{kind}/{sent[0][2].rsplit('/', 1)[1]}"
     assert client.get(url).json()["status"] == "pending"
-    assert client.post(url, json={"received": True, "received_date": "2026-01-05", "emp_code": "JHS9"}).status_code == 401
-    client.headers.update(unlock(client, url))
     assert client.post(url, json={"received": True, "emp_code": "JHS9"}).status_code == 400
     assert client.post(url, json={"received": True, "received_date": "2999-01-01", "emp_code": "JHS9"}).status_code == 400
     for bad in ("", "Talent Acquisition Specialist"):
@@ -65,7 +49,6 @@ def test_no_answer_stores_no_date(env):
     client, sent, _ = env
     client.post("/acknowledgement/admin/id-card/send", json={"email": "b@other.org"})
     url = f"/acknowledgement/form/id-card/{sent[0][2].rsplit('/', 1)[1]}"
-    client.headers.update(unlock(client, url))
     assert client.post(url, json={"received": False, "received_date": "2026-01-05", "emp_code": "JHS9"}).status_code == 200
     doc = ack.KINDS["id-card"][1].find_one({})
     assert doc["status"] == "not_received" and doc["received_date"] is None
@@ -91,8 +74,6 @@ def test_id_card_form(env):
             "date_of_joining": "2026-12-01", "emergency_contact": "9123456780", "emp_code": "JHS77",
             "blood_group": "B+"}
     jpg = {"photo": ("me.jpg", b"\xff\xd8\xff" + b"x" * 20, "image/jpeg")}
-    assert client.post(url, data=data, files=jpg).status_code == 401                        # no code yet
-    client.headers.update(unlock(client, url))
     assert client.post(url, data=data).status_code == 400                                   # no photo
     assert client.post(url, data=data, files={"photo": ("me.jpg", b"<html>")}).status_code == 400
     assert client.post(url, data=data, files={"photo": ("me.html", b"<html>")}).status_code == 400
@@ -106,30 +87,10 @@ def test_id_card_form(env):
     assert (row["status"], row["phone"], row["emp_code"], row["photo_name"]) == ("submitted", "9876543210", "JHS77", "me.jpg")
     photo = client.get(f"/acknowledgement/admin/id-card-form/photo/{row['id']}")
     assert photo.content == jpg["photo"][1] and "attachment" in photo.headers["content-disposition"]
+    form = client.get(f"/acknowledgement/admin/id-card-form/pdf/{row['id']}")
+    assert form.content.startswith(b"%PDF") and "attachment" in form.headers["content-disposition"]
+    assert client.get("/acknowledgement/admin/id-card-form/pdf/nope").status_code == 404
     assert "name" not in client.get(url).json()                       # the link never shows the details back
-
-
-def test_code_limits(env):
-    client, sent, _ = env
-    client.post("/acknowledgement/admin/id-card/send", json={"email": "someone@x.com"})
-    url = f"/acknowledgement/form/id-card/{sent[0][2].rsplit('/', 1)[1]}"
-    assert client.get(url).json()["email"] == "so*****@x.com"
-    assert client.post(url + "/verify", json={"code": "000000"}).status_code == 400       # nothing sent yet
-    assert client.post(url + "/code").status_code == 200
-    assert client.post(url + "/code").status_code == 429                                  # too soon
-    code = CODES[0][-1]
-    wrong = "111111" if code != "111111" else "222222"
-    for _ in range(ack.CODE_TRIES):
-        assert client.post(url + "/verify", json={"code": wrong}).status_code == 400
-    assert client.post(url + "/verify", json={"code": code}).status_code == 400           # locked
-    coll = ack.KINDS["id-card"][1]
-    coll.update_one({}, {"$set": {"code_sent_at": None, "codes_today": ack.CODES_PER_DAY}})
-    assert client.post(url + "/code").status_code == 429                                  # daily cap
-    client.post("/acknowledgement/admin/id-card/send", json={"email": "someone@x.com"})   # admin resets it
-    headers = unlock(client, url)
-    assert client.post(url + "/verify", json={"code": CODES[0][-1]}).status_code == 400   # single use
-    coll.update_one({}, {"$set": {"access_expires": None}})
-    assert client.post(url, json={"received": False, "emp_code": "JHS9"}, headers=headers).status_code == 401
 
 
 @pytest.mark.parametrize("item", ["ID Card", "Welcome Kit", "ID Card Form"])
@@ -138,4 +99,4 @@ def test_link_mail_has_button_but_no_written_link(item):
     body = mailer.build_html(item, url)
     assert body.count(url) == 2 and body.count(f'href="{url}"') == 2      # Outlook button + other clients
     assert "copy this link" not in body
-    assert "246810" in mailer.build_code_html(item, "246810", 10)
+    assert "one-time code" not in body
