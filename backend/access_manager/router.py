@@ -34,6 +34,7 @@ MODULES = {
     "employee_form": "Employee Application Form",
     "declaration":   "Employee Declaration",
     "acknowledgement": "Acknowledgement",
+    "exit_management": "Employee Exit Management",
 }
 _COLLECTION_MODULES = [m for m in MODULES if m != "declaration"]
 
@@ -244,6 +245,7 @@ PAGE_MODULES = {
     "resume_ranker":  "Resume Ranker",
     "cv":             "CV Builder",
     "buddy_referral": "Buddy Referral",
+    "exit_management": "Employee Exit Management",
 }
 
 visibility_collection = db["module_visibility"]

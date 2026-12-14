@@ -1,0 +1,71 @@
+/* Control Panel > Employee Exit Management (admin.html) */
+#panel-dashboard[hidden],#panel-exits[hidden],#panel-abscond[hidden],#chartBack[hidden]{display:none}
+
+/* payroll selector (applies to all three tabs) */
+.ad-payroll{display:flex;justify-content:flex-end;align-items:center;gap:.6rem;flex-wrap:wrap;margin:-.6rem 0 1.2rem}
+.ad-payroll label{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ex-navy-2)}
+.ad-payroll select{border:2px solid var(--ex-border);border-radius:10px;padding:.45rem .8rem;font:inherit;font-weight:600;background:#fff;color:var(--ex-text);max-width:100%}
+.ad-payroll select:focus{outline:none;border-color:var(--ex-blue)}
+
+/* KPI tiles */
+.ad-kpis{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:1.2rem;margin-bottom:1.5rem}
+.ad-kpi{background:#fff;border:1px solid var(--ex-border);border-radius:15px;box-shadow:var(--ex-sh-sm);padding:1.2rem 1.5rem;display:flex;flex-direction:column;gap:.1rem}
+.ad-kpi-label{font-size:.8rem;font-weight:700;text-transform:uppercase;letter-spacing:.05em;color:var(--ex-navy-2)}
+.ad-kpi-value{font-size:2.8rem;font-weight:700;line-height:1.15;color:var(--ex-navy)}
+.ad-kpi-note{font-size:.8rem;color:var(--ex-muted)}
+
+/* vertical bar chart: one series, one hue; the whole column is the click target; scrolls sideways when there are many */
+.ad-chart{display:flex;align-items:stretch;justify-content:safe center;gap:2px;overflow-x:auto;padding-bottom:.3rem}
+.ad-chart>.ex-empty{margin:0 auto}
+.ad-bar{flex:1 0 92px;max-width:150px;display:flex;flex-direction:column;align-items:stretch;background:transparent;border:0;border-radius:8px;padding:.4rem .25rem;font:inherit;color:var(--ex-text);text-align:center}
+button.ad-bar{cursor:pointer}
+button.ad-bar:hover,button.ad-bar:focus-visible{background:#e9eefb}
+button.ad-bar[aria-pressed="true"]{background:#dfe8fa;box-shadow:inset 0 0 0 2px #2a78d6}
+.ad-bar-plot{height:240px;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:.3rem;border-bottom:1px solid #c9d1dc}
+.ad-bar-fill{width:min(44px,70%);min-height:4px;background:#2a78d6;border-radius:4px 4px 0 0;flex:none}
+button.ad-bar:hover .ad-bar-fill{background:#1c5cab}
+.ad-bar-value{font-size:.9rem;font-weight:700;flex:none}
+.ad-bar-name{display:block;margin-top:.45rem;font-size:.8rem;font-weight:600;line-height:1.3;overflow-wrap:anywhere}
+.ad-bar-sub{display:block;font-size:.72rem;font-weight:400;color:var(--ex-muted)}
+.ad-right{margin-left:auto}
+
+/* table tabs */
+.ad-head{display:flex;justify-content:space-between;align-items:flex-start;gap:1rem;flex-wrap:wrap}
+.ad-head h2{font-size:1.2rem;color:var(--ex-navy)}
+.ad-head-actions{display:flex;gap:.6rem;flex-wrap:wrap}
+.ex-table-wrap[hidden]{display:none}
+.ad-table{min-width:900px}
+.ad-table td{vertical-align:top;font-size:.9rem}
+.ad-abscond{min-width:1100px}
+.ad-abscond td:last-child{min-width:260px;width:28%}
+.ad-remark{display:flex;gap:.5rem;align-items:flex-start;justify-content:space-between}
+.ad-remark span{white-space:pre-wrap;overflow-wrap:anywhere}
+.ad-remark textarea{flex:1;min-width:0;border:2px solid var(--ex-border);border-radius:10px;padding:.45rem .6rem;font:inherit}
+.ad-remark textarea:focus{outline:none;border-color:var(--ex-blue)}
+.ad-remark .ad-btns{display:flex;flex-direction:column;gap:.3rem;flex:none}
+
+/* Add Abscond popup */
+.ex-light .ex-popup-box.ad-form-box{width:min(640px,100%);height:auto;max-height:90vh}
+.ad-form{overflow-y:auto;padding:0 0 1.5rem}
+.ad-find{display:flex;gap:.5rem}
+.ad-find input{flex:1;text-transform:uppercase}
+.ad-form .ex-note{margin:.8rem 0}
+.ad-form #abFields{margin-top:.4rem}
+.ad-form textarea{resize:vertical}
+.ad-form-actions{display:flex;justify-content:flex-end;margin-top:1rem}
+.ad-form-actions[hidden]{display:none}
+
+@media(max-width:640px){
+  .ad-kpis{grid-template-columns:1fr}
+  .ad-bar{flex-basis:78px}
+  .ad-bar-plot{height:200px}
+}
+
+/* tab bar with the Master Excel button at its right end (the button is hidden on the Dashboard tab) */
+.ad-tabrow{display:flex;align-items:center;justify-content:space-between;gap:.8rem;flex-wrap:wrap;border-bottom:2px solid var(--ex-border);margin-bottom:1.6rem}
+.ad-tabrow>.ex-tabs{flex:1 1 auto;min-width:0;max-width:100%;border-bottom:0;margin:0 0 -2px;overflow-y:hidden}
+.ad-tabrow .ex-tab{margin-bottom:0}
+.ad-tabrow>#masterExcel{margin:0 0 .5rem auto}
+#masterExcel[hidden]{display:none}
+/* codes and dates stay on one line */
+.ad-table td:first-child,.ad-table td:nth-child(5),.ad-table td:nth-child(6){white-space:nowrap}

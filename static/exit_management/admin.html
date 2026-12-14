@@ -1,0 +1,129 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Employee Exit Management — Control Panel</title>
+  <link rel="icon" type="image/png" href="/static/jhs_logo.jpg" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link rel="stylesheet" href="/static/exit_management/css/employee_exit.css?v=20261202g" />
+  <link rel="stylesheet" href="/static/exit_management/css/manager.css?v=20261202g" />
+  <link rel="stylesheet" href="/static/exit_management/css/admin.css?v=20261202g" />
+</head>
+<body class="ex-body">
+
+<nav class="ex-nav">
+  <div class="ex-brand"><i class="fas fa-door-open"></i> Employee Exit Management</div>
+  <div class="ex-nav-right">
+    <span class="ex-badge" id="exEmpBadge"></span>
+    <a class="ex-navbtn" href="/control-panel"><i class="fas fa-cogs"></i> Control Panel</a>
+    <button class="ex-navbtn" id="exLogout"><i class="fas fa-sign-out-alt"></i> Logout</button>
+  </div>
+</nav>
+
+<div class="ex-wrap">
+  <main class="ex-container ex-wide">
+    <div class="ad-tabrow">
+    <div class="ex-tabs" role="tablist">
+      <button type="button" class="ex-tab active" role="tab" data-tab="dashboard" aria-selected="true"><i class="fas fa-chart-column"></i> Dashboard</button>
+      <button type="button" class="ex-tab" role="tab" data-tab="exits" aria-selected="false"><i class="fas fa-id-badge"></i> Employee Exit Details</button>
+      <button type="button" class="ex-tab" role="tab" data-tab="abscond" aria-selected="false"><i class="fas fa-user-slash"></i> Abscond Details</button>
+    </div>
+      <button type="button" class="ex-btn sm success" id="masterExcel" hidden title="All payrolls: dashboard counts, completed exits and abscond details in one file"><i class="fas fa-file-excel"></i> Download Master Excel</button>
+    </div>
+
+    <div class="ad-payroll">
+      <label for="adPayroll"><i class="fas fa-calendar-days"></i> Payroll</label>
+      <select id="adPayroll"></select>
+    </div>
+
+    <div class="ex-alert error" id="adError" role="alert"></div>
+
+    <!-- 1) Dashboard -->
+    <section id="panel-dashboard" role="tabpanel">
+      <div class="ad-kpis">
+        <div class="ad-kpi"><span class="ad-kpi-label">Total Employee Exit</span><span class="ad-kpi-value" id="kpiExits">–</span><span class="ad-kpi-note">Submitted exit forms in this payroll</span></div>
+        <div class="ad-kpi"><span class="ad-kpi-label">Abscond Count</span><span class="ad-kpi-value" id="kpiAbscond">–</span><span class="ad-kpi-note">Absconded employees in this payroll</span></div>
+      </div>
+
+      <section class="ex-card" id="chartCard">
+        <h2><i class="fas fa-chart-bar"></i> <span id="chartTitle">Resignations by Partner</span>
+          <button type="button" class="ex-btn sm ad-right" id="chartBack" hidden><i class="fas fa-arrow-left"></i> Back to Partners</button></h2>
+        <p class="ex-sub" id="chartHint"></p>
+        <div class="ad-chart" id="chart"></div>
+      </section>
+    </section>
+
+    <!-- 2) Employee Exit Details -->
+    <section id="panel-exits" role="tabpanel" hidden>
+      <div class="ad-head">
+        <div><h2>Employee Exit Details <span class="ex-count" id="exitsCount"></span></h2>
+          <p class="ex-sub">Filled automatically once Reporting Manager, IT and HR have all completed the exit.</p></div>
+        <button type="button" class="ex-btn success" id="exitsExcel"><i class="fas fa-file-excel"></i> Download Excel</button>
+      </div>
+      <p class="ex-empty" id="exitsEmpty" hidden>No completed exit in this payroll.</p>
+      <div class="ex-table-wrap" id="exitsWrap">
+        <table class="ex-table ad-table" id="exitsTable">
+          <thead><tr><th>Emp Code</th><th>Emp Name</th><th>Reporting Manager</th><th>Partner</th><th>Resignation Date</th><th>Last Working Date</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- 3) Abscond Details -->
+    <section id="panel-abscond" role="tabpanel" hidden>
+      <div class="ad-head">
+        <div><h2>Abscond Details <span class="ex-count" id="abscondCount"></span></h2>
+          <p class="ex-sub">Employees recorded as absconded.</p></div>
+        <div class="ad-head-actions">
+          <button type="button" class="ex-btn primary" id="abscondAdd"><i class="fas fa-user-plus"></i> Add Abscond</button>
+          <button type="button" class="ex-btn success" id="abscondExcel"><i class="fas fa-file-excel"></i> Download Excel</button>
+        </div>
+      </div>
+      <p class="ex-empty" id="abscondEmpty" hidden>No absconded employee in this payroll.</p>
+      <div class="ex-table-wrap" id="abscondWrap">
+        <table class="ex-table ad-table ad-abscond" id="abscondTable">
+          <thead><tr><th>Emp Code</th><th>Emp Name</th><th>Reporting Manager</th><th>Partner</th><th>Joining Date</th><th>Abscond Date</th><th>Remark</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </section>
+  </main>
+</div>
+
+<!-- Add Abscond form -->
+<div class="ex-popup ex-light" id="abPopup" hidden>
+  <div class="ex-popup-box ad-form-box" role="dialog" aria-modal="true" aria-labelledby="abTitle">
+    <div class="ex-popup-top"><h2 id="abTitle">Add Abscond</h2><button type="button" class="ex-close-btn" id="abClose">Close</button></div>
+    <form id="abForm" class="ad-form" novalidate autocomplete="off">
+      <div class="ex-grid">
+        <div class="ex-field full">
+          <label for="abEmpid">Emp Code <span class="req">*</span></label>
+          <div class="ad-find"><input id="abEmpid" maxlength="30" placeholder="e.g. JHS123" /><button type="button" class="ex-btn primary" id="abFind"><i class="fas fa-search"></i> Find</button></div>
+        </div>
+      </div>
+      <div class="ex-note" id="abInfo" hidden></div>
+      <div id="abFields" hidden>
+        <div class="ex-grid">
+          <div class="ex-field"><label for="abName">Emp Name <span class="req">*</span></label><input id="abName" maxlength="150" /></div>
+          <div class="ex-field"><label for="abManager">Reporting Manager</label><input id="abManager" maxlength="150" /></div>
+          <div class="ex-field"><label for="abPartner">Partner</label><input id="abPartner" maxlength="150" list="abPartners" /><datalist id="abPartners"></datalist></div>
+          <div class="ex-field"><label for="abJoin">Joining Date</label><input id="abJoin" type="date" /></div>
+          <div class="ex-field"><label for="abDate">Abscond Date</label><input id="abDate" type="date" /></div>
+          <div class="ex-field full"><label for="abRemark">Remark <span class="req">*</span></label><textarea id="abRemark" rows="3" maxlength="1000"></textarea></div>
+        </div>
+      </div>
+      <div class="ex-alert error" id="abError" role="alert"></div>
+      <div class="ad-form-actions" id="abActions" hidden>
+        <button type="submit" class="ex-btn success" id="abSave"><i class="fas fa-save"></i> Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div class="ex-toast" id="exToast"></div>
+
+<script src="/static/exit_management/js/employee_details.js?v=20261202g"></script>
+<script src="/static/exit_management/js/admin.js?v=20261202g"></script>
+</body>
+</html>
