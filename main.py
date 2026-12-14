@@ -100,6 +100,7 @@ from backend.metrics.router import router as dashboard_router  # ← manager / p
 from backend.metrics.exports import router as exports_router  # ← Excel exports (partners / admins)
 from backend.metrics.admin_exports import router as admin_exports_router  # ← admin data export (/admin-exports)
 from backend.employee_form.router      import router as employee_form_router       # ← Employee Application Form
+from backend.acknowledgement.router   import router as acknowledgement_router     # ← ID Card / Welcome Kit acknowledgement
 from backend.kyc_form.router           import router as kyc_form_router             # ← KYC Details Form
 
 # ─────────────────────────────────────────────────────────────────────────────
@@ -122,7 +123,7 @@ _NO_STORE_PATHS      = {"/", "/login", "/modules", "/timesheet", "/appraisal",
                          "/hr-quiz/hr-dashboard", "/hr-quiz/quiz",
                          "/employee-declaration", "/employee-declaration/admin",
                          "/resume-ranker",
-                         "/cv-builder", "/cv-admin", "/buddy-referral", "/referral-admin", "/compliance-admin", "/employee-form", "/employee-form-admin", "/kyc-form", "/kyc-form-admin"}
+                         "/cv-builder", "/cv-admin", "/buddy-referral", "/referral-admin", "/compliance-admin", "/employee-form", "/employee-form-admin", "/kyc-form", "/kyc-form-admin", "/acknowledgement-admin"}
 
 @app.middleware("http")
 async def cache_control_middleware(request: Request, call_next):
@@ -130,7 +131,8 @@ async def cache_control_middleware(request: Request, call_next):
     path = request.url.path
 
     if (any(path.endswith(ext) for ext in _NO_STORE_EXTENSIONS)
-            or path in _NO_STORE_PATHS):
+            or path in _NO_STORE_PATHS
+            or path.startswith(("/acknowledge/", "/acknowledgement/"))):
         response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
         response.headers["Pragma"]        = "no-cache"
         response.headers["Expires"]       = "0"
@@ -205,6 +207,7 @@ app.include_router(exports_router)  # prefix: /exports
 app.include_router(admin_exports_router)  # prefix: /admin-exports
 app.include_router(employee_form_router)   # prefix: /employee-form
 app.include_router(kyc_form_router)        # prefix: /kyc-form
+app.include_router(acknowledgement_router)  # prefix: /acknowledgement
 from backend.access_manager.router import seed_compliance_admin
 seed_compliance_admin()   # one-time: JHS1485 gets the Compliance Calendar admin module
 
@@ -360,6 +363,14 @@ async def employee_form_admin_page():
 @app.get("/employee-form", response_class=FileResponse)   # ← Employee Application Form
 async def employee_form_page():
     return FileResponse(os.path.join(static_root, "employee_form", "index.html"))
+
+@app.get("/acknowledgement-admin", response_class=FileResponse)   # ← Acknowledgement admin (control panel)
+async def acknowledgement_admin_page():
+    return FileResponse(os.path.join(static_root, "acknowledgement", "admin.html"))
+
+@app.get("/acknowledge/{kind}/{token}", response_class=FileResponse)   # ← public page behind the mailed link
+async def acknowledge_page(kind: str, token: str):
+    return FileResponse(os.path.join(static_root, "acknowledgement", "index.html"))
 
 @app.get("/kyc-form-admin", response_class=FileResponse)   # ← KYC Details Form admin (HR)
 async def kyc_form_admin_page():

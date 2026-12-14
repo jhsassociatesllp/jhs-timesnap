@@ -413,6 +413,27 @@
         </div>`;
     }
 
+    function buildAcknowledgementAdminCard() {
+      return `
+        <div class="module-card card-cvadm" onclick="window.location.href='/acknowledgement-admin'">
+          <div class="card-top">
+            <div class="card-icon"><i class="fas fa-check-circle"></i></div>
+            <span class="card-tag">Admin</span>
+          </div>
+          <h2 class="card-title">Acknowledgement</h2>
+          <p class="card-desc">E-mail someone their own link to the ID card form or to confirm they received their ID card or welcome kit.</p>
+          <div class="card-features">
+            <span class="chip"><i class="fas fa-id-badge"></i> ID Card</span>
+            <span class="chip"><i class="fas fa-gift"></i> Welcome Kit</span>
+            <span class="chip"><i class="fas fa-address-card"></i> ID Card Form</span>
+          </div>
+          <div class="card-footer">
+            <span class="card-footer-label">Acknowledgement admin access</span>
+            <span class="card-btn">Open Admin &nbsp;<i class="fas fa-arrow-right"></i></span>
+          </div>
+        </div>`;
+    }
+
     function buildChatbotAdminCard() {
       return `
         <div class="module-card card-cb" onclick="goToChatbotAdmin()">
@@ -575,6 +596,7 @@
       let referralIsAdmin = false;
       let complianceIsAdmin = false;
       let employeeFormIsAdmin = false;
+      let ackIsAdmin = false;
       let isManager = false;
 
       try {
@@ -620,6 +642,13 @@
       } catch(e) {}
 
       try {
+        const res = await fetch('/acknowledgement/admin/access-check', {
+          headers: { 'Authorization': `Bearer ${token}` }
+        });
+        if (res.ok) ackIsAdmin = (await res.json()).is_admin;
+      } catch(e) {}
+
+      try {
         const res = await fetch('/access-manager/check', { headers: { 'Authorization': `Bearer ${token}` } });
         if (res.ok) {
           const d = await res.json();
@@ -630,7 +659,7 @@
 
       // If no admin access at all (neither module access nor declaration
       // admin access), redirect back to modules
-      if ((!moduleAccess || !moduleAccess.is_admin) && !declIsAdmin && !cvIsAdmin && !referralIsAdmin && !complianceIsAdmin && !employeeFormIsAdmin && !isManager) {
+      if ((!moduleAccess || !moduleAccess.is_admin) && !declIsAdmin && !cvIsAdmin && !referralIsAdmin && !complianceIsAdmin && !employeeFormIsAdmin && !ackIsAdmin && !isManager) {
         window.location.href = '/modules';
         return;
       }
@@ -662,6 +691,9 @@
       }
       if (complianceIsAdmin) {
         grid.innerHTML += buildComplianceAdminCard();
+      }
+      if (ackIsAdmin) {
+        grid.innerHTML += buildAcknowledgementAdminCard();
       }
       if (modules.includes('chatbot')) {
         grid.innerHTML += buildChatbotAdminCard();

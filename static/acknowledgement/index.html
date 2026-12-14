@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="referrer" content="no-referrer" />
+  <title>Acknowledgement — JHS Associates</title>
+  <link rel="icon" type="image/png" href="/static/jhs_logo.jpg" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/buddy_referral/theme.css" />
+  <style>
+    [hidden]{display:none!important}
+    .wrap{max-width:520px}
+    .choices{display:flex;gap:.8rem;margin:.6rem 0 1.4rem}
+    .choices label{flex:1;display:flex;align-items:center;gap:.6rem;padding:.8rem 1rem;border:2px solid var(--border);border-radius:10px;font-weight:600;cursor:pointer}
+    .choices label:has(input:checked){border-color:var(--accent);background:#f0f4ff}
+    .choices input{width:18px;height:18px;accent-color:var(--accent)}
+    .q{font-weight:600}
+    .stack{display:flex;flex-direction:column;gap:1.1rem}
+    .done{text-align:center;padding:1.5rem 0;font-weight:600}
+    .err{color:#b91c1c;font-size:.86rem;margin-top:.8rem;min-height:1.2em}
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="hdr"><h1 id="title">Acknowledgement</h1><p>JHS Associates</p></div>
+    <div class="body">
+      <div class="done" id="msg">Loading…</div>
+      <form id="gate" hidden novalidate>
+        <p style="margin-bottom:1rem">To open this link, we will mail a one-time code to <strong id="gateWho"></strong>.</p>
+        <button class="btn btn-ghost" type="button" id="sendCode">Send me the code</button>
+        <div class="form-group" id="otpBox" hidden style="margin-top:1.2rem">
+          <label for="otp">6-digit code</label>
+          <input class="fi" id="otp" inputmode="numeric" maxlength="6" autocomplete="one-time-code" />
+        </div>
+        <div class="err" id="gateErr"></div>
+        <div class="actions" id="gateActions" hidden><button class="btn btn-pri" id="verify" type="submit">Verify</button></div>
+      </form>
+      <form id="form" hidden novalidate>
+        <p style="color:var(--muted);font-size:.86rem;margin-bottom:1rem" id="who"></p>
+        <p class="q" id="question"></p>
+        <div class="form-group" style="margin-bottom:1.2rem">
+          <label for="code">Employee code</label>
+          <input class="fi" id="code" maxlength="20" placeholder="e.g. JHS1234" autocomplete="off" />
+        </div>
+        <div class="choices">
+          <label><input type="checkbox" id="yes" /> Yes</label>
+          <label><input type="checkbox" id="no" /> No</label>
+        </div>
+        <div class="form-group" id="dateBox" hidden>
+          <label for="date">Date of receiving</label>
+          <input class="fi" type="date" id="date" />
+        </div>
+        <div class="err" id="err"></div>
+        <div class="actions"><button class="btn btn-pri" id="submit" type="submit">Submit</button></div>
+      </form>
+      <form id="card" hidden novalidate>
+        <p style="color:var(--muted);font-size:.86rem;margin-bottom:1rem" id="cardWho"></p>
+        <div class="stack">
+          <div class="form-group"><label for="name">Name *</label><input class="fi" id="name" name="name" maxlength="100" required /></div>
+          <div class="form-group"><label for="reporting_partner">Reporting partner *</label><input class="fi" id="reporting_partner" name="reporting_partner" maxlength="100" required /></div>
+          <div class="form-group"><label for="phone">Phone number *</label><input class="fi" id="phone" name="phone" type="tel" maxlength="20" required /></div>
+          <div class="form-group"><label for="date_of_joining">Date of joining *</label><input class="fi" id="date_of_joining" name="date_of_joining" type="date" required /></div>
+          <div class="form-group"><label for="emergency_contact">Emergency contact number *</label><input class="fi" id="emergency_contact" name="emergency_contact" type="tel" maxlength="20" required /></div>
+          <div class="form-group"><label for="emp_code">Employee code *</label><input class="fi" id="emp_code" name="emp_code" maxlength="20" placeholder="e.g. JHS1234" required /></div>
+          <div class="form-group"><label for="blood_group">Blood group *</label><select class="fi" id="blood_group" name="blood_group" required><option value="">Choose…</option></select></div>
+          <div class="form-group"><label for="photo">Passport size photo *</label><input class="fi" id="photo" name="photo" type="file" accept=".jpg,.jpeg,.png,.webp,.heic,.pdf,.doc,.docx" required />
+            <span style="font-size:.76rem;color:var(--muted)">Image, PDF or Word file, up to 10 MB.</span></div>
+        </div>
+        <div class="err" id="cardErr"></div>
+        <div class="actions"><button class="btn btn-pri" id="cardSubmit" type="submit">Submit</button></div>
+      </form>
+    </div>
+  </div>
+<script>
+const [, , kind, key] = location.pathname.split('/');
+const API = `/acknowledgement/form/${encodeURIComponent(kind)}/${encodeURIComponent(key)}`;
+const $ = id => document.getElementById(id);
+
+function finish(text){ $('gate').hidden = true; $('form').hidden = true; $('card').hidden = true; $('msg').hidden = false; $('msg').textContent = text; }
+// The key for the right code is kept for this tab only, so a reload does not ask again.
+const STORE = 'ack:' + key;
+let info = null;
+async function call(opts = {}, path = ''){
+  const headers = {...(opts.headers || {}), 'X-Access-Key': sessionStorage.getItem(STORE) || ''};
+  const r = await fetch(API + path, {...opts, headers});
+  const d = await r.json().catch(()=>({}));
+  if (r.status === 401) { sessionStorage.removeItem(STORE); showGate(); }
+  if (!r.ok) throw new Error(typeof d.detail==='string' ? d.detail : 'Something went wrong. Please try again.');
+  return d;
+}
+function showGate(){
+  $('form').hidden = true; $('card').hidden = true; $('msg').hidden = true;
+  $('gateWho').textContent = info.email; $('gate').hidden = false;
+}
+const post = body => ({method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify(body)});
+$('sendCode').onclick = async () => {
+  $('sendCode').disabled = true; $('gateErr').textContent = '';
+  try {
+    await call({method:'POST'}, '/code');
+    $('otpBox').hidden = false; $('gateActions').hidden = false; $('otp').value = ''; $('otp').focus();
+    $('sendCode').textContent = 'Send a new code';
+    setTimeout(() => { $('sendCode').disabled = false; }, 60000);
+  } catch (ex) { $('gateErr').textContent = ex.message; $('sendCode').disabled = false; }
+};
+$('gate').onsubmit = async e => {
+  e.preventDefault();
+  if (!/^\d{6}$/.test($('otp').value.trim())) { $('gateErr').textContent = 'Enter the 6-digit code.'; return; }
+  $('verify').disabled = true; $('gateErr').textContent = '';
+  try {
+    sessionStorage.setItem(STORE, (await call(post({code: $('otp').value}), '/verify')).key);
+    openForm();
+  } catch (ex) { $('gateErr').textContent = ex.message; }
+  $('verify').disabled = false;
+};
+// Yes and No are check boxes, but only one can be ticked.
+for (const [a, b] of [['yes','no'], ['no','yes']]) {
+  $(a).onchange = () => { if ($(a).checked) $(b).checked = false; $('dateBox').hidden = !$('yes').checked; $('err').textContent = ''; };
+}
+$('form').onsubmit = async e => {
+  e.preventDefault();
+  const yes = $('yes').checked;
+  if (!$('code').value.trim()) { $('err').textContent = 'Please enter your employee code.'; return; }
+  if (!yes && !$('no').checked) { $('err').textContent = 'Please tick Yes or No.'; return; }
+  if (yes && !$('date').value) { $('err').textContent = 'Please enter the date you received it.'; return; }
+  $('submit').disabled = true; $('err').textContent = '';
+  try {
+    await call({method:'POST', headers:{'Content-Type':'application/json'},
+                body: JSON.stringify({received: yes, emp_code: $('code').value, received_date: yes ? $('date').value : null})});
+    finish('Thank you. Your answer has been recorded.');
+  } catch (ex) { $('err').textContent = $('gateErr').textContent = ex.message; $('submit').disabled = false; }
+};
+$('card').onsubmit = async e => {
+  e.preventDefault();
+  const missing = [...$('card').elements].find(el => el.required && !el.value.trim());
+  if (missing) { $('cardErr').textContent = 'Please fill in every field and attach your photo.'; missing.focus(); return; }
+  if ($('photo').files[0].size > 10 * 1024 * 1024) { $('cardErr').textContent = 'The photo must be 10 MB or smaller.'; return; }
+  $('cardSubmit').disabled = true; $('cardErr').textContent = '';
+  try {
+    await call({method:'POST', body: new FormData($('card'))});
+    finish('Thank you. Your details have been submitted.');
+  } catch (ex) { $('cardErr').textContent = $('gateErr').textContent = ex.message; $('cardSubmit').disabled = false; }
+};
+function openForm(){
+  $('gate').hidden = true; $('msg').hidden = true; $('gateErr').textContent = '';
+  $(kind === 'id-card-form' ? 'card' : 'form').hidden = false;
+}
+call().then(d => {
+  info = d;
+  const isCard = kind === 'id-card-form';
+  $('title').textContent = isCard ? d.item : `${d.item} Acknowledgement`;
+  if (d.status !== 'pending') { finish('Your answer has already been recorded. Thank you.'); return; }
+  if (isCard) { for (const g of d.blood_groups) $('blood_group').add(new Option(g, g)); $('cardWho').textContent = d.email; }
+  else { $('who').textContent = d.email; $('question').textContent = `Did you receive your ${d.item}?`; $('date').max = d.today; }
+  if (sessionStorage.getItem(STORE)) openForm(); else showGate();
+}).catch(e => finish(e.message));
+</script>
+</body>
+</html>

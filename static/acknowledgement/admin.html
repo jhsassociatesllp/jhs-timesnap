@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Acknowledgement — JHS</title>
+  <link rel="icon" type="image/png" href="/static/jhs_logo.jpg" />
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/buddy_referral/theme.css" />
+  <style>
+    .tabs{overflow-y:hidden}
+    .wrap{max-width:1280px}
+    table.t td{white-space:nowrap}
+    .send-row{display:grid;grid-template-columns:1fr auto;gap:1rem;align-items:end}
+    @media(max-width:700px){.send-row{grid-template-columns:1fr}}
+  </style>
+</head>
+<body>
+<div id="ls" class="loader"><div class="spin"></div> Loading…</div>
+
+<div id="app" style="display:none">
+  <nav class="navbar">
+    <div class="brand"><i class="fas fa-check-circle"></i> Acknowledgement</div>
+    <div class="nav-r">
+      <span class="emp-badge" id="empBadge"></span>
+      <a href="/control-panel" class="nav-btn"><i class="fas fa-sliders-h"></i> Control Panel</a>
+      <button class="nav-btn" onclick="logout()"><i class="fas fa-sign-out-alt"></i> Logout</button>
+    </div>
+  </nav>
+
+  <div class="wrap">
+    <div class="hdr">
+      <h1>Acknowledgement</h1>
+      <p>ID card and welcome kit acknowledgements, and the ID card form</p>
+    </div>
+    <div class="body">
+      <div class="tabs">
+        <button class="tab active" data-kind="id-card"><i class="fas fa-id-badge"></i> ID Card</button>
+        <button class="tab" data-kind="welcome-kit"><i class="fas fa-gift"></i> Welcome Kit</button>
+        <button class="tab" data-kind="id-card-form"><i class="fas fa-address-card"></i> ID Card Form</button>
+      </div>
+
+      <div class="card">
+        <div class="card-title"><i class="fas fa-paper-plane"></i> <span id="sendTitle"></span></div>
+        <form class="send-row" onsubmit="event.preventDefault();sendMail(document.getElementById('email').value)">
+          <div class="form-group"><label for="email"><i class="fas fa-envelope"></i> E-mail address</label>
+            <input class="fi" id="email" type="email" maxlength="254" placeholder="name@example.com" required autocomplete="off" /></div>
+          <button class="btn btn-pri" id="sendBtn" type="submit"><i class="fas fa-paper-plane"></i> Send</button>
+        </form>
+      </div>
+
+      <div class="stats" id="stats"></div>
+      <div class="toolbar">
+        <input class="fi" id="search" placeholder="Search by e-mail or employee code…" oninput="render()" />
+        <button class="btn btn-ghost btn-sm" onclick="load()"><i class="fas fa-sync-alt"></i> Refresh</button>
+      </div>
+      <div class="tbl-wrap">
+        <table class="t">
+          <thead><tr id="head"></tr></thead>
+          <tbody id="rows"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script>
+const token = localStorage.getItem('access_token') || '';
+if (!token) window.location.href = '/login';
+document.getElementById('empBadge').textContent = localStorage.getItem('loggedInEmployeeId') || '';
+const AUTH = {Authorization:`Bearer ${token}`};
+const LABEL = {'id-card':'ID Card', 'welcome-kit':'Welcome Kit', 'id-card-form':'ID Card Form'};
+const mailName = k => k==='id-card-form' ? LABEL[k] : `${LABEL[k]} acknowledgement`;
+const text = v => esc(v || '—');
+// [heading, cell] for each column of a tab
+const COMMON_END = [['Answered on', r => esc(day(r.responded_at))], ['Last sent', r => esc(day(r.sent_at))], ['Sent by', r => esc(r.sent_by)],
+  ['', r => r.status==='received' ? '' : `<button class="btn btn-ghost btn-sm" data-email="${esc(r.email)}">Send again</button>`]];
+const ACK_COLS = [['E-mail', r => esc(r.email)], ['Employee code', r => text(r.emp_code)], ['Status', r => PILL[r.status] || esc(r.status)],
+  ['Date received', r => esc(day(r.received_date))], ...COMMON_END];
+const FORM_COLS = [['E-mail', r => esc(r.email)], ['Status', r => PILL[r.status] || esc(r.status)], ['Employee code', r => text(r.emp_code)],
+  ['Name', r => text(r.name)], ['Reporting partner', r => text(r.reporting_partner)], ['Phone', r => text(r.phone)],
+  ['Date of joining', r => esc(day(r.date_of_joining))], ['Emergency contact', r => text(r.emergency_contact)], ['Blood group', r => text(r.blood_group)],
+  ['Photo', r => r.photo_name ? `<button class="btn btn-ghost btn-sm" data-photo="${esc(r.id)}" data-name="${esc(r.photo_name)}"><i class="fas fa-download"></i> Photo</button>` : '—'],
+  ...COMMON_END];
+let kind = 'id-card', rows = [], sending = false;
+
+function logout(){ localStorage.clear(); sessionStorage.clear(); window.location.href='/login'; }
+function esc(s){return String(s==null?'':s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');}
+function toast(msg,type='success'){
+  const w=document.getElementById('toastWrap'), t=document.createElement('div');
+  t.className=`toast ${type}`;
+  t.innerHTML=`<i class="fas ${type==='success'?'fa-check-circle':'fa-exclamation-circle'}"></i> ${esc(msg)}`;
+  w.appendChild(t); setTimeout(()=>t.remove(),5000);
+}
+async function api(url, opts={}){
+  const r = await fetch(url, {...opts, headers:{...AUTH, ...(opts.body?{'Content-Type':'application/json'}:{})}});
+  if (r.status===401){ window.location.href='/login'; throw new Error('Session expired'); }
+  if (r.status===403){ window.location.href='/control-panel'; throw new Error('No access'); }
+  const d = await r.json().catch(()=>({}));
+  if (!r.ok) throw new Error(typeof d.detail==='string' ? d.detail : 'Request failed');
+  return d;
+}
+const day = iso => iso ? new Date(iso.length===10 ? iso+'T00:00' : iso).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}) : '—';
+const PILL = {pending:'<span class="pill" style="background:#fff4e0;color:#b45309">Pending</span>',
+              received:'<span class="pill pill-yes">Received</span>',
+              not_received:'<span class="pill pill-no">Not received</span>',
+              submitted:'<span class="pill pill-yes">Submitted</span>'};
+
+async function load(){
+  const k = kind, d = await api('/acknowledgement/admin/' + k);
+  if (k !== kind) return;                       // the tab changed while loading
+  rows = d.rows; render();
+}
+function render(){
+  const count = s => rows.filter(r => r.status===s).length;
+  const answers = kind==='id-card-form' ? [['Submitted', count('submitted')]]
+    : [['Received', count('received')], ['Not received', count('not_received')]];
+  document.getElementById('stats').innerHTML = [['Sent', rows.length], ...answers, ['Pending', count('pending')]]
+    .map(([l,n]) => `<div class="stat"><b>${n}</b><span>${l}</span></div>`).join('');
+  const q = document.getElementById('search').value.trim().toLowerCase();
+  const list = rows.filter(r => !q || (r.email + ' ' + r.emp_code).toLowerCase().includes(q));
+  const cols = kind==='id-card-form' ? FORM_COLS : ACK_COLS;
+  document.getElementById('head').innerHTML = cols.map(c => `<th>${c[0]}</th>`).join('');
+  document.getElementById('rows').innerHTML = list.length
+    ? list.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')
+    : `<tr><td colspan="${cols.length}"><div class="empty"><i class="fas fa-envelope-open-text"></i>${rows.length?'No matches.':'Nothing sent yet.'}</div></td></tr>`;
+}
+async function downloadPhoto(id, name){
+  const r = await fetch('/acknowledgement/admin/id-card-form/photo/' + encodeURIComponent(id), {headers: AUTH});
+  if (!r.ok) throw new Error('Could not download the photo');
+  const url = URL.createObjectURL(await r.blob()), link = document.createElement('a');
+  link.href = url; link.download = name; link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+async function sendMail(email){
+  email = email.trim();
+  if (!email || sending) return;
+  const k = kind, btn = document.getElementById('sendBtn'); sending = true; btn.disabled = true;
+  try{
+    const d = await api(`/acknowledgement/admin/${k}/send`, {method:'POST', body:JSON.stringify({email})});
+    toast(`${mailName(k)} mail sent to ${d.email}`);
+    document.getElementById('email').value = '';
+    await load();
+  }catch(e){ toast(e.message,'error'); }
+  sending = false; btn.disabled = false;
+}
+function showTab(k){
+  kind = k; rows = [];
+  document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.kind===k));
+  document.getElementById('sendTitle').textContent = `Send ${mailName(k)}`;
+  document.getElementById('search').value = '';
+  render();
+  return load();
+}
+document.querySelectorAll('.tab').forEach(t => t.onclick = () => showTab(t.dataset.kind).catch(e=>toast(e.message,'error')));
+document.getElementById('rows').addEventListener('click', e => {
+  const again = e.target.closest('[data-email]'), photo = e.target.closest('[data-photo]');
+  if (again) sendMail(again.dataset.email);
+  if (photo) downloadPhoto(photo.dataset.photo, photo.dataset.name).catch(ex => toast(ex.message, 'error'));
+});
+showTab('id-card').then(()=>{document.getElementById('ls').style.display='none';document.getElementById('app').style.display='block';})
+  .catch(e=>{ document.getElementById('ls').textContent = e.message; });
+</script>
+</body>
+</html>
