@@ -28,11 +28,12 @@ def env(monkeypatch):
     monkeypatch.setattr(mailer, "send_code", lambda to, item, code, minutes: codes.append(code) or "")
     CODES[:] = [codes]
     monkeypatch.setattr(ack, "has_admin_module", lambda empid, key: empid == "JHS1")
-    monkeypatch.setenv("APP_BASE_URL", "https://example.test/")
+    monkeypatch.delenv("ACK_BASE_URL", raising=False)
+    monkeypatch.setenv("APP_BASE_URL", "https://production.test")       # must be ignored
     app = FastAPI()
     app.include_router(ack.router)
     app.dependency_overrides[get_current_user] = lambda: "JHS1"
-    return TestClient(app), sent, app
+    return TestClient(app, headers={"Origin": "https://example.test"}), sent, app
 
 
 @pytest.mark.parametrize("kind,collection", [("id-card", "ID_acknowledgement"),
@@ -129,3 +130,12 @@ def test_code_limits(env):
     assert client.post(url + "/verify", json={"code": CODES[0][-1]}).status_code == 400   # single use
     coll.update_one({}, {"$set": {"access_expires": None}})
     assert client.post(url, json={"received": False, "emp_code": "JHS9"}, headers=headers).status_code == 401
+
+
+@pytest.mark.parametrize("item", ["ID Card", "Welcome Kit", "ID Card Form"])
+def test_link_mail_has_button_but_no_written_link(item):
+    url = "https://example.test/acknowledge/x/abc123"
+    body = mailer.build_html(item, url)
+    assert body.count(url) == 2 and body.count(f'href="{url}"') == 2      # Outlook button + other clients
+    assert "copy this link" not in body
+    assert "246810" in mailer.build_code_html(item, "246810", 10)

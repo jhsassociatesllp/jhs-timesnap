@@ -149,6 +149,18 @@ def download_photo(request_id: str, _: str = Depends(require_admin)):
         "X-Content-Type-Options": "nosniff"})
 
 
+def _site(request: Request) -> str:
+    """The site the link must open: the one the admin is sending from, because the request is only saved in
+    that site's database. APP_BASE_URL is not used: staging and production share it. ACK_BASE_URL overrides."""
+    fixed = os.getenv("ACK_BASE_URL", "").strip().rstrip("/")
+    origin = request.headers.get("origin", "").strip().rstrip("/")
+    if fixed:
+        return fixed
+    if re.match(r"^https?://[A-Za-z0-9.-]+(:\d+)?$", origin):
+        return origin
+    return str(request.base_url).rstrip("/")
+
+
 class SendBody(BaseModel):
     email: str
 
@@ -163,7 +175,7 @@ def send_request(kind: str, body: SendBody, request: Request, who: str = Depends
     # Sending again before an answer re-uses the same request and link; after an answer it starts a new one.
     doc = coll.find_one({"email": email, "status": "pending"})
     token = doc["token"] if doc else secrets.token_urlsafe(32)
-    base = os.getenv("APP_BASE_URL", "").strip().rstrip("/") or str(request.base_url).rstrip("/")
+    base = _site(request)
     error = mailer.send(email, item, f"{base}/acknowledge/{kind}/{token}")
     if error:
         raise HTTPException(502, error)

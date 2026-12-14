@@ -14,7 +14,7 @@ from urllib.parse import quote
 
 import requests
 
-from backend.hr_policy_quiz.mailer import HTML_OPEN, button_html, header_html
+from backend.hr_policy_quiz.mailer import FONT, HTML_OPEN
 
 log = logging.getLogger("acknowledgement.mailer")
 
@@ -23,51 +23,104 @@ def _env(name: str) -> str:
     return os.getenv(name, "").strip()
 
 
-def build_html(item: str, url: str) -> str:
-    u, it = html.escape(url, quote=True), html.escape(item)
-    if item == "ID Card Form":
-        title, button = item, "Fill the ID card form"
-        ask = "Please fill in your details and upload your passport size photo so that your ID card can be made."
-    else:
-        title, button = f"{item} Acknowledgement", "Submit acknowledgement"
-        ask = f"Please confirm whether you have received your <strong>{it}</strong> and, if you have, the date you received it."
+# item -> (colour, soft colour, title, what is asked, button label, last step)
+LOOK = {
+    "ID Card": ("#4f46e5", "#eef2ff", "ID Card Acknowledgement",
+                "Please confirm that your <strong>ID card</strong> has reached you.",
+                "Confirm now", "Tick Yes or No and give the date you received it"),
+    "Welcome Kit": ("#0f766e", "#ecfdf5", "Welcome Kit Acknowledgement",
+                    "Please confirm that your <strong>welcome kit</strong> has reached you.",
+                    "Confirm now", "Tick Yes or No and give the date you received it"),
+    "ID Card Form": ("#7c3aed", "#f5f3ff", "ID Card Form",
+                     "We need a few details and your passport size photo to make your <strong>ID card</strong>.",
+                     "Fill the form", "Fill in your details and attach your photo"),
+}
+
+
+def _shell(colour: str, soft: str, title: str, preheader: str, rows: str) -> str:
+    """The card every mail sits in. Tables and bgcolor only, so Outlook desktop draws it too."""
     return f"""{HTML_OPEN}
-<body bgcolor="#f3f4f8" style="margin:0;padding:0;background:#f3f4f8;">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f3f4f8;padding:24px 0;">
- <tr><td align="center">
-  <table role="presentation" width="600" cellpadding="0" cellspacing="0" style="max-width:600px;width:100%;background:#ffffff;border-radius:12px;overflow:hidden;font-family:Segoe UI,Arial,sans-serif;color:#2c3e50;">
-   {header_html(title)}
-   <tr><td style="padding:26px 28px 26px 28px;font-size:15px;line-height:1.6;">
-     <p style="margin:0 0 14px 0;">Hello,</p>
-     <p style="margin:0 0 18px 0;">{ask}</p>
-     <p style="margin:0 0 18px 0;font-size:13px;color:#6b7280;">This link is personal to you. When you open it, a one-time code is mailed to this address.</p>
-     <div style="margin:0 0 22px 0;">{button_html(url, button)}</div>
-     <p style="margin:0 0 18px 0;font-size:13px;color:#6b7280;">If the button does not open, copy this link into your browser:<br><a href="{u}" style="color:#667eea;word-break:break-all;">{u}</a></p>
-     <p style="margin:0;font-size:14px;">Regards,<br>HR Team, JHS Associates</p>
-   </td></tr>
-  </table>
- </td></tr>
-</table>
+<body bgcolor="#eef0f7" style="margin:0;padding:0;background:#eef0f7;">
+<div style="display:none;max-height:0;overflow:hidden;mso-hide:all;font-size:1px;color:#eef0f7;">{preheader}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="#eef0f7"><tr><td align="center" style="padding:32px 12px;">
+ <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" bgcolor="#ffffff" style="width:600px;max-width:100%;background:#ffffff;border-radius:16px;overflow:hidden;font-family:{FONT};color:#1f2937;">
+  <tr><td bgcolor="{colour}" align="center" style="background-color:{colour};padding:34px 28px 30px 28px;font-family:{FONT};">
+    <div style="font-size:12px;font-weight:700;letter-spacing:3px;color:#ffffff;">JHS ASSOCIATES</div>
+    <div style="font-size:27px;line-height:34px;font-weight:700;color:#ffffff;padding-top:10px;">{html.escape(title)}</div>
+  </td></tr>
+  <tr><td bgcolor="#fbbf24" style="background-color:#fbbf24;font-size:1px;line-height:4px;height:4px;">&nbsp;</td></tr>
+  {rows}
+  <tr><td bgcolor="{soft}" align="center" style="background-color:{soft};padding:18px 28px;font-family:{FONT};font-size:13px;line-height:20px;color:#4b5563;">
+    Warm regards,<br><strong style="color:{colour};">HR Team, JHS Associates</strong>
+  </td></tr>
+ </table>
+</td></tr></table>
 </body></html>"""
+
+
+def _button(url: str, label: str, colour: str) -> str:
+    """A centred button. Outlook desktop needs the VML version to get a filled, rounded shape."""
+    u, text = html.escape(url, quote=True), html.escape(label)
+    return (
+        '<!--[if mso]>'
+        f'<v:roundrect xmlns:v="urn:schemas-microsoft-com:vml" xmlns:w="urn:schemas-microsoft-com:office:word" href="{u}" '
+        f'style="height:50px;v-text-anchor:middle;width:260px;" arcsize="50%" stroke="f" fillcolor="{colour}">'
+        f'<w:anchorlock/><center style="color:#ffffff;font-family:{FONT};font-size:16px;font-weight:bold;">{text}</center>'
+        '</v:roundrect><![endif]-->'
+        '<!--[if !mso]><!-->'
+        f'<a href="{u}" target="_blank" style="display:inline-block;background-color:{colour};border-radius:30px;'
+        f'padding:15px 56px;font-family:{FONT};font-size:16px;font-weight:bold;color:#ffffff;text-decoration:none;">{text}</a>'
+        '<!--<![endif]-->'
+    )
+
+
+def build_html(item: str, url: str) -> str:
+    colour, soft, title, ask, label, last = LOOK[item]
+    steps = "".join(
+        f'<tr><td width="38" valign="middle" style="padding:7px 0;"><table role="presentation" cellpadding="0" cellspacing="0" border="0">'
+        f'<tr><td width="28" height="28" align="center" valign="middle" bgcolor="{colour}" style="background-color:{colour};border-radius:14px;'
+        f'font-family:{FONT};font-size:13px;font-weight:700;color:#ffffff;">{n}</td></tr></table></td>'
+        f'<td valign="middle" style="padding:7px 0;font-family:{FONT};font-size:14px;line-height:20px;color:#374151;">{text}</td></tr>'
+        for n, text in enumerate(("Click the button below", "Enter the one-time code we mail to you", last), 1))
+    rows = f"""<tr><td align="center" style="padding:30px 36px 6px 36px;font-family:{FONT};font-size:16px;line-height:25px;">
+    <div style="font-size:20px;font-weight:700;padding-bottom:8px;">Hello!</div>{ask}
+  </td></tr>
+  <tr><td style="padding:20px 36px 4px 36px;">
+    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="{soft}" style="background-color:{soft};border-radius:12px;">
+     <tr><td style="padding:12px 20px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{steps}</table></td></tr>
+    </table>
+  </td></tr>
+  <tr><td align="center" style="padding:24px 36px 10px 36px;">{_button(url, label, colour)}</td></tr>
+  <tr><td align="center" style="padding:4px 36px 26px 36px;font-family:{FONT};font-size:12px;line-height:18px;color:#9ca3af;">
+    This link is personal to you. Please do not forward this mail.
+  </td></tr>"""
+    return _shell(colour, soft, title, html.escape(title) + " — it takes a minute", rows)
 
 
 def send(recipient: str, item: str, url: str) -> str:
     """The mail with the person's link. -> "" when accepted, otherwise a message saying why not. Never raises."""
-    subject = item if item == "ID Card Form" else f"{item} Acknowledgement"
-    return _graph_mail(recipient, f"{subject} — JHS Associates", build_html(item, url))
+    return _graph_mail(recipient, f"{LOOK[item][2]} — JHS Associates", build_html(item, url))
+
+
+def build_code_html(item: str, code: str, minutes: int) -> str:
+    colour, soft, title = LOOK[item][:3]
+    rows = f"""<tr><td align="center" style="padding:30px 36px 8px 36px;font-family:{FONT};font-size:16px;line-height:25px;">
+    Enter this one-time code to open your link.
+  </td></tr>
+  <tr><td align="center" style="padding:12px 36px;">
+    <table role="presentation" cellpadding="0" cellspacing="0" border="0" bgcolor="{soft}" style="background-color:{soft};border:2px dashed {colour};border-radius:12px;">
+     <tr><td style="padding:14px 34px;font-family:Consolas,monospace;font-size:34px;font-weight:700;letter-spacing:10px;color:{colour};">{html.escape(code)}</td></tr>
+    </table>
+  </td></tr>
+  <tr><td align="center" style="padding:6px 36px 26px 36px;font-family:{FONT};font-size:13px;line-height:20px;color:#6b7280;">
+    It works for {minutes} minutes. Do not share it.<br>If you did not ask for it, you can ignore this mail.
+  </td></tr>"""
+    return _shell(colour, soft, title, "Your one-time code", rows)
 
 
 def send_code(recipient: str, item: str, code: str, minutes: int) -> str:
     """The one-time code that opens the link. Same return value as send()."""
-    body = f"""{HTML_OPEN}
-<body style="margin:0;padding:24px;font-family:Segoe UI,Arial,sans-serif;color:#2c3e50;font-size:15px;line-height:1.6;">
- <p>Hello,</p>
- <p>Your one-time code for the <strong>{html.escape(item)}</strong> link is:</p>
- <p style="font-family:Consolas,monospace;font-size:28px;font-weight:700;letter-spacing:6px;margin:8px 0;">{html.escape(code)}</p>
- <p>It works for {minutes} minutes. Do not share it. If you did not ask for it, you can ignore this mail.</p>
- <p>Regards,<br>HR Team, JHS Associates</p>
-</body></html>"""
-    return _graph_mail(recipient, f"Your one-time code — {item}", body)
+    return _graph_mail(recipient, f"Your one-time code — {item}", build_code_html(item, code, minutes))
 
 
 def _graph_mail(recipient: str, subject: str, body: str) -> str:
