@@ -17,6 +17,9 @@
     .choices input{width:18px;height:18px;accent-color:var(--accent)}
     .q{font-weight:600}
     .stack{display:flex;flex-direction:column;gap:1.1rem}
+    #cardShow{text-align:center}
+    #cardShow img{display:block;width:100%;max-width:440px;margin:.6rem auto;border-radius:8px;box-shadow:0 4px 14px rgba(0,0,0,.2)}
+    .cs-note{font-weight:600;color:var(--muted);font-size:.85rem}
     .done{text-align:center;padding:1.5rem 0;font-weight:600}
     .err{color:#b91c1c;font-size:.86rem;margin-top:.8rem;min-height:1.2em}
   </style>
@@ -26,6 +29,10 @@
     <div class="hdr"><h1 id="title">Acknowledgement</h1><p>JHS Associates</p></div>
     <div class="body">
       <div class="done" id="msg">Loading…</div>
+      <div id="cardShow" hidden>
+        <p class="cs-note">Your ID card preview</p>
+        <img id="cardFront" alt="ID card, front" /><img id="cardBack" alt="ID card, back" />
+      </div>
       <form id="form" hidden novalidate>
         <p style="color:var(--muted);font-size:.86rem;margin-bottom:1rem" id="who"></p>
         <p class="q" id="question"></p>
@@ -103,8 +110,9 @@ $('card').onsubmit = async e => {
   if ($('photo').files[0].size > 10 * 1024 * 1024) { $('cardErr').textContent = 'The photo must be 10 MB or smaller.'; return; }
   $('cardSubmit').disabled = true; $('cardErr').textContent = '';
   try {
-    await call({method:'POST', body: new FormData($('card'))});
+    const d = await call({method:'POST', body: new FormData($('card'))});
     finish('Thank you. Your details have been submitted.');
+    if (d.card) { $('cardFront').src = d.card.front; $('cardBack').src = d.card.back; $('cardShow').hidden = false; }
   } catch (ex) { $('cardErr').textContent = ex.message; $('cardSubmit').disabled = false; }
 };
 call().then(d => {
