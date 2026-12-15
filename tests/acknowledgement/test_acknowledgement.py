@@ -232,3 +232,20 @@ def test_card_details():
     pdf = id_card.build_pdf({"name": "A" * 60, "emp_code": "JHS1", "blood_group": "B+", "phone": "1", "emergency_contact": "2",
                              "date_of_joining": "bad"}, b"not an image")
     assert pdf.startswith(b"%PDF") and id_card.render_png(pdf, 1, 1).startswith(b"\x89PNG")
+
+
+def test_card_images_can_be_rendered_at_the_same_time():
+    """pdfium kills the whole process when two renders overlap; the admin preview asks for both sides at once."""
+    import threading
+    from backend.acknowledgement import id_card
+    pdf = id_card.build_pdf({"name": "A", "emp_code": "JHS1", "blood_group": "B+", "phone": "1", "emergency_contact": "2",
+                             "date_of_joining": "2026-01-01"}, None)
+    done = []
+    def work(side):
+        for _ in range(15):
+            assert id_card.render_png(pdf, side, 1).startswith(b"\x89PNG")
+        done.append(side)
+    threads = [threading.Thread(target=work, args=(i % 2,)) for i in range(6)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert len(done) == 6

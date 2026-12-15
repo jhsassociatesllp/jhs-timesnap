@@ -6,6 +6,7 @@ office address. Back: the four rules of use between two red bands. Built with fp
 text only: another script in a name shows as "?". PNG previews are rendered from that PDF.
 """
 import os
+import threading
 from datetime import date
 from io import BytesIO
 from typing import Optional
@@ -140,13 +141,19 @@ def build_pdf(data: dict, photo: Optional[bytes]) -> bytes:
     return bytes(pdf.output())
 
 
+# pdfium is not thread-safe: two renders at once (the admin preview asks for both sides together, and the
+# server runs requests in parallel threads) crash the whole process. One render at a time.
+_RENDER = threading.Lock()
+
+
 def render_png(pdf_bytes: bytes, page: int = 0, scale: float = 4) -> bytes:
     """One side of the card as a PNG (scale 4 = 963 x 612 pixels)."""
     import pypdfium2 as pdfium          # imported here so a server without it still starts; only the preview image needs it
-    doc = pdfium.PdfDocument(pdf_bytes)
-    try:
-        out = BytesIO()
-        doc[page].render(scale=scale).to_pil().convert("RGB").save(out, "PNG")
-        return out.getvalue()
-    finally:
-        doc.close()
+    with _RENDER:
+        doc = pdfium.PdfDocument(pdf_bytes)
+        try:
+            out = BytesIO()
+            doc[page].render(scale=scale).to_pil().convert("RGB").save(out, "PNG")
+            return out.getvalue()
+        finally:
+            doc.close()
