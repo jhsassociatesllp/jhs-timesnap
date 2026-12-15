@@ -9,7 +9,7 @@ never shows the answer back.
   Database "Acknowledgement": collections "ID_acknowledgement", "Welcomekit_acknowledgement", "ID_card_form"
   (photos of the ID Card Form in GridFS "ID_card_photos")
   One document per request: {email, token, status, responded_at, created_at, created_by, sent_at, sent_by}
-    acknowledgements: status "pending" | "received" | "not_received", emp_code, received_date
+    acknowledgements: status "pending" | "received" | "not_received", emp_code, reporting_partner, received_date
     ID card form:     status "pending" | "submitted", name, reporting_partner, phone, date_of_joining,
                       emergency_contact, emp_code, blood_group, photo_id, photo_name
 """
@@ -26,9 +26,10 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from pydantic import BaseModel
 
 from backend.access_manager.router import has_admin_module
-from backend.acknowledgement import form_pdf, mailer
+from backend.acknowledgement import excel, form_pdf, mailer
 from backend.auth import get_current_user
 from backend.database import acknowledgement_db
+from backend.kyc_form.router import PARTNERS      # the firm's partners, as on the KYC form
 
 router = APIRouter(prefix="/acknowledgement", tags=["Acknowledgement"])
 
@@ -56,6 +57,13 @@ PHOTO_TYPES = {
 
 def _photos():
     return gridfs.GridFS(acknowledgement_db, collection="ID_card_photos")
+
+
+def _partner(value: Optional[str]) -> str:
+    value = " ".join((value or "").split())
+    if value not in PARTNERS:
+        raise HTTPException(400, "Choose your reporting partner")
+    return value
 
 
 def _emp_code(value: Optional[str]) -> str:
@@ -95,14 +103,32 @@ def access_check(current_user: str = Depends(get_current_user)):
     return {"is_admin": is_acknowledgement_admin(current_user)}
 
 
+@router.get("/admin/{kind}/excel")
+def download_excel(kind: str, month: Optional[str] = None, _: str = Depends(require_admin)):
+    """Every request of the tab, or only those first sent in `month` (YYYY-MM, India time)."""
+    item, coll = _kind(kind)
+    query = {}
+    if month:
+        if not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", month):
+            raise HTTPException(400, "Choose a month")
+        year, mon = int(month[:4]), int(month[5:])
+        start = datetime(year, mon, 1, tzinfo=_IST)
+        end = datetime(year + (mon == 12), mon % 12 + 1, 1, tzinfo=_IST)
+        query = {"created_at": {"$gte": start.astimezone(timezone.utc), "$lt": end.astimezone(timezone.utc)}}
+    data = excel.build(item, list(coll.find(query).sort("created_at", 1)), kind == FORM)
+    label = item.replace(" ", "_") + ("_Acknowledgement" if kind != FORM else "") + "_" + (month or "All")
+    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    headers={"Content-Disposition": f"attachment; filename={label}.xlsx"})
+
+
 @router.get("/admin/{kind}")
 def list_requests(kind: str, _: str = Depends(require_admin)):
     _, coll = _kind(kind)
     return {"rows": [{
         "email": d.get("email", ""), "status": d.get("status", "pending"),
         "received_date": d.get("received_date") or "",
-        "id": str(d["_id"]), "emp_code": d.get("emp_code", ""),
-        **({k: d.get(k, "") for k in ("name", "reporting_partner", "phone", "date_of_joining",
+        "id": str(d["_id"]), "emp_code": d.get("emp_code", ""), "reporting_partner": d.get("reporting_partner", ""),
+        **({k: d.get(k, "") for k in ("name", "phone", "date_of_joining",
                                       "emergency_contact", "blood_group", "photo_name")} if kind == FORM else {}),
         "sent_at": _iso(d.get("sent_at")), "sent_by": d.get("sent_by", ""),
         "responded_at": _iso(d.get("responded_at")),
@@ -184,7 +210,7 @@ def _request_doc(kind: str, token: str):
 def get_form(kind: str, token: str):
     item, _, doc = _request_doc(kind, token)
     return {"item": item, "email": doc.get("email", ""), "status": doc.get("status", "pending"),
-            "blood_groups": BLOOD_GROUPS, "today": datetime.now(_IST).date().isoformat()}
+            "blood_groups": BLOOD_GROUPS, "partners": PARTNERS, "today": datetime.now(_IST).date().isoformat()}
 
 
 @router.post("/form/id-card-form/{token}")
@@ -197,10 +223,9 @@ def submit_id_card_form(token: str,
     if doc.get("status") != "pending":
         raise HTTPException(409, "Your answer has already been recorded")
 
-    values = {"name": " ".join(name.split()), "reporting_partner": " ".join(reporting_partner.split())}
-    for key, label in (("name", "your name"), ("reporting_partner", "your reporting partner")):
-        if not values[key] or len(values[key]) > 100:
-            raise HTTPException(400, f"Enter {label}")
+    values = {"name": " ".join(name.split()), "reporting_partner": _partner(reporting_partner)}
+    if not values["name"] or len(values["name"]) > 100:
+        raise HTTPException(400, "Enter your name")
     for key, raw, label in (("phone", phone, "phone number"), ("emergency_contact", emergency_contact,
                                                                "emergency contact number")):
         values[key] = re.sub(r"[\s()-]", "", raw)
@@ -240,6 +265,7 @@ def submit_id_card_form(token: str,
 class AnswerBody(BaseModel):
     received: bool
     emp_code: str = ""
+    reporting_partner: str = ""
     received_date: Optional[str] = None        # YYYY-MM-DD, required when received
 
 
@@ -249,6 +275,7 @@ def submit_form(kind: str, token: str, body: AnswerBody):
     if kind == FORM:
         raise HTTPException(400, "Fill in the whole ID card form")
     emp_code = _emp_code(body.emp_code)
+    partner = _partner(body.reporting_partner)
     received_date = None
     if body.received:
         try:
@@ -262,7 +289,8 @@ def submit_form(kind: str, token: str, body: AnswerBody):
     result = coll.update_one(
         {"token": token, "status": "pending"},
         {"$set": {"status": "received" if body.received else "not_received",
-                  "received_date": received_date, "emp_code": emp_code, "responded_at": datetime.now(timezone.utc)}})
+                  "received_date": received_date, "emp_code": emp_code, "reporting_partner": partner,
+                  "responded_at": datetime.now(timezone.utc)}})
     if not result.matched_count:
         raise HTTPException(409, "Your answer has already been recorded")
     return {"success": True}

@@ -10,6 +10,8 @@
   <link rel="stylesheet" href="/static/buddy_referral/theme.css" />
   <style>
     .tabs{overflow-y:hidden}
+    .xl{display:flex;gap:.5rem;flex-wrap:wrap;margin-left:auto;align-items:center}
+    .xl .fi{width:auto}
     .pv-bg{position:fixed;inset:0;background:rgba(44,62,80,.6);z-index:500;display:none;align-items:flex-start;justify-content:center;padding:1.5rem .8rem;overflow-y:auto}
     .pv-bg.open{display:flex}
     .pv{background:#fff;border-radius:16px;width:100%;max-width:640px;box-shadow:var(--sh-l);overflow:hidden}
@@ -67,6 +69,9 @@
       <div class="toolbar">
         <input class="fi" id="search" placeholder="Search by e-mail or employee code…" oninput="render()" />
         <button class="btn btn-ghost btn-sm" onclick="load()"><i class="fas fa-sync-alt"></i> Refresh</button>
+        <span class="xl"><input class="fi" id="month" type="month" title="Month the request was first sent" aria-label="Month" />
+          <button class="btn btn-ghost btn-sm" id="xlMonth" type="button"><i class="fas fa-file-excel"></i> Excel for month</button>
+          <button class="btn btn-ghost btn-sm" id="xlAll" type="button"><i class="fas fa-file-excel"></i> Excel, all data</button></span>
       </div>
       <div class="tbl-wrap">
         <table class="t">
@@ -103,10 +108,10 @@ const text = v => esc(v || '—');
 // [heading, cell] for each column of a tab
 const COMMON_END = [['Answered on', r => esc(day(r.responded_at))], ['Last sent', r => esc(day(r.sent_at))], ['Sent by', r => esc(r.sent_by)],
   ['', r => r.status==='received' ? '' : `<button class="btn btn-ghost btn-sm" data-email="${esc(r.email)}">Send again</button>`]];
-const ACK_COLS = [['E-mail', r => esc(r.email)], ['Employee code', r => text(r.emp_code)], ['Status', r => PILL[r.status] || esc(r.status)],
+const ACK_COLS = [['E-mail', r => esc(r.email)], ['Employee code', r => text(r.emp_code)], ['Reporting partner', r => text(r.reporting_partner)], ['Status', r => PILL[r.status] || esc(r.status)],
   ['Date received', r => esc(day(r.received_date))], ...COMMON_END];
 const FORM_COLS = [['E-mail', r => esc(r.email)], ['Status', r => PILL[r.status] || esc(r.status)], ['Employee code', r => text(r.emp_code)],
-  ['Name', r => text(r.name)], ['Answered on', r => esc(day(r.responded_at))], ['Last sent', r => esc(day(r.sent_at))],
+  ['Name', r => text(r.name)], ['Reporting partner', r => text(r.reporting_partner)], ['Answered on', r => esc(day(r.responded_at))], ['Last sent', r => esc(day(r.sent_at))],
   ['', r => (r.status==='submitted' ? `<button class="btn btn-pri btn-sm" data-preview="${esc(r.id)}"><i class="fas fa-eye"></i> Preview</button> ` : '')
     + `<button class="btn btn-ghost btn-sm" data-email="${esc(r.email)}">Send again</button>`]];
 let kind = 'id-card', rows = [], sending = false;
@@ -151,6 +156,15 @@ function render(){
   document.getElementById('rows').innerHTML = list.length
     ? list.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length}"><div class="empty"><i class="fas fa-envelope-open-text"></i>${rows.length?'No matches.':'Nothing sent yet.'}</div></td></tr>`;
+}
+async function excel(month){
+  if (month === '') { toast('Choose a month first', 'error'); return; }
+  const k = kind, r = await fetch(`/acknowledgement/admin/${k}/excel` + (month ? '?month=' + encodeURIComponent(month) : ''), {headers: AUTH});
+  if (!r.ok) throw new Error('Could not create the Excel file');
+  const url = URL.createObjectURL(await r.blob()), link = document.createElement('a');
+  link.href = url; link.download = `${LABEL[k].replace(/ /g, '_')}${k === 'id-card-form' ? '' : '_Acknowledgement'}_${month || 'All'}.xlsx`;
+  document.body.appendChild(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 const PREVIEW_FIELDS = [['Name','name'], ['Reporting partner','reporting_partner'], ['Phone number','phone'], ['Date of joining','date_of_joining'],
   ['Emergency contact number','emergency_contact'], ['Employee code','emp_code'], ['Blood group','blood_group'], ['E-mail','email']];
@@ -217,6 +231,8 @@ document.getElementById('rows').addEventListener('click', e => {
 });
 document.getElementById('preview').addEventListener('click', e => { if (e.target.id === 'preview') closePreview(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(); });
+document.getElementById('xlMonth').onclick = () => excel(document.getElementById('month').value).catch(ex => toast(ex.message, 'error'));
+document.getElementById('xlAll').onclick = () => excel(null).catch(ex => toast(ex.message, 'error'));
 for (const [id, what] of [['pvForm','pdf'], ['pvImage','photo']])
   document.getElementById(id).onclick = () => download(what).catch(ex => toast(ex.message, 'error'));
 showTab('id-card').then(()=>{document.getElementById('ls').style.display='none';document.getElementById('app').style.display='block';})
