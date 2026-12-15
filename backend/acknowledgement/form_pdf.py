@@ -1,7 +1,7 @@
 # backend/acknowledgement/form_pdf.py
 """
 PDF of one person's filled ID Card Form, for HR to download. The photo is downloaded separately and is not inside.
-Built with fpdf2's standard fonts, which cover Latin text: any other character is shown as "?".
+Built with fpdf2's standard fonts,   which cover Latin text: any other character is shown as "?".
 """
 from datetime import date, timedelta, timezone
 
