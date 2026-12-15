@@ -10,7 +10,6 @@ from datetime import date
 from io import BytesIO
 from typing import Optional
 
-import pypdfium2 as pdfium
 from fpdf import FPDF
 from PIL import Image, ImageOps
 
@@ -143,6 +142,7 @@ def build_pdf(data: dict, photo: Optional[bytes]) -> bytes:
 
 def render_png(pdf_bytes: bytes, page: int = 0, scale: float = 4) -> bytes:
     """One side of the card as a PNG (scale 4 = 963 x 612 pixels)."""
+    import pypdfium2 as pdfium          # imported here so a server without it still starts; only the preview image needs it
     doc = pdfium.PdfDocument(pdf_bytes)
     try:
         out = BytesIO()
