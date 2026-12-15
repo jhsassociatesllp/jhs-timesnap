@@ -11,20 +11,24 @@
   <style>
     .tabs{overflow-y:hidden}
     .xl{display:flex;gap:.5rem;flex-wrap:wrap;margin-left:auto;align-items:center}
-    .xl .fi{width:auto}
+    .xl [hidden]{display:none}
+    .xl .fi{width:auto;padding:.4rem .6rem}
+    .xl-l{display:flex;align-items:center;gap:.4rem;font-size:.8rem;font-weight:600;color:var(--muted)}
+    .xl-hint{flex-basis:100%;text-align:right;font-size:.74rem;color:var(--muted);margin-top:-.4rem}
     .pv-bg{position:fixed;inset:0;background:rgba(44,62,80,.6);z-index:500;display:none;align-items:flex-start;justify-content:center;padding:1.5rem .8rem;overflow-y:auto}
     .pv-bg.open{display:flex}
     .pv{background:#fff;border-radius:16px;width:100%;max-width:640px;box-shadow:var(--sh-l);overflow:hidden}
     .pv-head{background:var(--pg);color:#fff;display:flex;justify-content:space-between;align-items:center;padding:1rem 1.4rem}
     .pv-head button{background:rgba(255,255,255,.18);border:none;color:#fff;width:32px;height:32px;border-radius:8px;cursor:pointer}
     .pv-body{padding:1.4rem}
-    .pv-photo{text-align:center;margin-bottom:1.2rem;color:var(--muted);font-size:.85rem}
-    .pv-photo img{max-width:160px;max-height:200px;border-radius:10px;border:2px solid var(--border)}
+    .pv-cards{display:grid;grid-template-columns:1fr 1fr;gap:.7rem;margin-bottom:1.2rem;color:var(--muted);font-size:.85rem;text-align:center}
+    .pv-cards img{width:100%;border-radius:8px;box-shadow:0 3px 10px rgba(0,0,0,.22)}
+    .pv-cards span{grid-column:1/-1}
     .pv-grid{display:grid;grid-template-columns:1fr 1fr;gap:.8rem}
     .pv-item{border:2px solid var(--border);border-radius:10px;padding:.55rem .8rem;word-break:break-word}
     .pv-item span{display:block;font-size:.7rem;font-weight:700;text-transform:uppercase;letter-spacing:.4px;color:var(--muted)}
     .pv-foot{display:flex;flex-wrap:wrap;gap:.7rem;justify-content:flex-end;padding:1rem 1.4rem;border-top:2px solid var(--border)}
-    @media(max-width:560px){.pv-grid{grid-template-columns:1fr}.pv-foot .btn{width:100%;justify-content:center}}
+    @media(max-width:560px){.pv-grid,.pv-cards{grid-template-columns:1fr}.pv-foot .btn{width:100%;justify-content:center}}
     .wrap{max-width:1280px}
     table.t td{white-space:nowrap}
     .send-row{display:grid;grid-template-columns:1fr auto;gap:1rem;align-items:end}
@@ -69,9 +73,13 @@
       <div class="toolbar">
         <input class="fi" id="search" placeholder="Search by e-mail or employee code…" oninput="render()" />
         <button class="btn btn-ghost btn-sm" onclick="load()"><i class="fas fa-sync-alt"></i> Refresh</button>
-        <span class="xl"><input class="fi" id="month" type="month" title="Month the request was first sent" aria-label="Month" />
-          <button class="btn btn-ghost btn-sm" id="xlMonth" type="button"><i class="fas fa-file-excel"></i> Excel for month</button>
-          <button class="btn btn-ghost btn-sm" id="xlAll" type="button"><i class="fas fa-file-excel"></i> Excel, all data</button></span>
+        <span class="xl">
+          <label class="xl-l">From <input class="fi" id="from" type="date" aria-label="From date" /></label>
+          <label class="xl-l">To <input class="fi" id="to" type="date" aria-label="To date" /></label>
+          <button class="btn btn-ghost btn-sm" id="xlTab" type="button"><i class="fas fa-file-excel"></i> Download Excel</button>
+          <button class="btn btn-pri btn-sm" id="xlBoth" type="button" title="ID Card Form and ID Card acknowledgement of the same person on one row"><i class="fas fa-link"></i> Form + acknowledgement Excel</button>
+        </span>
+        <span class="xl-hint">Leave the dates empty to download all data. Dates are the day the request was first sent.</span>
       </div>
       <div class="tbl-wrap">
         <table class="t">
@@ -86,11 +94,12 @@
   <div class="pv" role="dialog" aria-modal="true" aria-label="ID card form">
     <div class="pv-head"><b><i class="fas fa-address-card"></i> ID Card Form</b><button type="button" onclick="closePreview()" aria-label="Close"><i class="fas fa-times"></i></button></div>
     <div class="pv-body">
-      <div class="pv-photo" id="pvPhoto"></div>
+      <div class="pv-cards" id="pvCards"></div>
       <div class="pv-grid" id="pvFields"></div>
     </div>
     <div class="pv-foot">
-      <button class="btn btn-pri" type="button" id="pvForm"><i class="fas fa-file-pdf"></i> Download form</button>
+      <button class="btn btn-pri" type="button" id="pvCard"><i class="fas fa-id-card"></i> Download ID card</button>
+      <button class="btn btn-ghost" type="button" id="pvForm"><i class="fas fa-file-pdf"></i> Download form</button>
       <button class="btn btn-ghost" type="button" id="pvImage"><i class="fas fa-image"></i> Download photo</button>
     </div>
   </div>
@@ -157,27 +166,30 @@ function render(){
     ? list.map(r => `<tr>${cols.map(c => `<td>${c[1](r)}</td>`).join('')}</tr>`).join('')
     : `<tr><td colspan="${cols.length}"><div class="empty"><i class="fas fa-envelope-open-text"></i>${rows.length?'No matches.':'Nothing sent yet.'}</div></td></tr>`;
 }
-async function excel(month){
-  if (month === '') { toast('Choose a month first', 'error'); return; }
-  const k = kind, r = await fetch(`/acknowledgement/admin/${k}/excel` + (month ? '?month=' + encodeURIComponent(month) : ''), {headers: AUTH});
-  if (!r.ok) throw new Error('Could not create the Excel file');
+async function excel(what){
+  const start = document.getElementById('from').value, end = document.getElementById('to').value;
+  if (start && end && end < start) { toast('The end date is before the start date', 'error'); return; }
+  const k = kind, q = new URLSearchParams(Object.entries({start, end}).filter(([, v]) => v)).toString();
+  const r = await fetch(`/acknowledgement/admin/${what === 'both' ? 'combined' : k}/excel` + (q ? '?' + q : ''), {headers: AUTH});
+  if (!r.ok) { const d = await r.json().catch(() => ({})); throw new Error(typeof d.detail === 'string' ? d.detail : 'Could not create the Excel file'); }
+  const name = what === 'both' ? 'ID_Card_Form_and_Acknowledgement' : LABEL[k].replace(/ /g, '_') + (k === 'id-card-form' ? '' : '_Acknowledgement');
   const url = URL.createObjectURL(await r.blob()), link = document.createElement('a');
-  link.href = url; link.download = `${LABEL[k].replace(/ /g, '_')}${k === 'id-card-form' ? '' : '_Acknowledgement'}_${month || 'All'}.xlsx`;
+  link.href = url; link.download = `${name}_${start || end ? (start || 'start') + '_to_' + (end || 'today') : 'All'}.xlsx`;
   document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 const PREVIEW_FIELDS = [['Name','name'], ['Reporting partner','reporting_partner'], ['Phone number','phone'], ['Date of joining','date_of_joining'],
   ['Emergency contact number','emergency_contact'], ['Employee code','emp_code'], ['Blood group','blood_group'], ['E-mail','email']];
-let shown = null, photoUrl = '';
+let shown = null, cardUrls = [];
 
 async function fetchFile(what, id){
   const r = await fetch(`/acknowledgement/admin/id-card-form/${what}/${encodeURIComponent(id)}`, {headers: AUTH});
-  if (!r.ok) throw new Error(`Could not download the ${what === 'pdf' ? 'form' : 'photo'}`);
+  if (!r.ok) throw new Error(`Could not download the ${{pdf: 'form', photo: 'photo', card: 'ID card'}[what] || 'file'}`);
   return r.blob();
 }
 async function download(what){
   const row = shown, base = [row.emp_code, row.name].filter(Boolean).join('_').replace(/[^A-Za-z0-9]+/g, '_');
-  const name = what === 'pdf' ? `IDCard_Form_${base}.pdf` : `IDCard_Photo_${base}.${row.photo_name.split('.').pop().toLowerCase()}`;
+  const name = what === 'pdf' ? `IDCard_Form_${base}.pdf` : what === 'card' ? `IDCard_${base}.pdf` : `IDCard_Photo_${base}.${row.photo_name.split('.').pop().toLowerCase()}`;
   const url = URL.createObjectURL(await fetchFile(what, row.id)), link = document.createElement('a');
   link.href = url; link.download = name; document.body.appendChild(link); link.click(); link.remove();
   setTimeout(() => URL.revokeObjectURL(url), 60000);        // phones start the download a little later
@@ -188,20 +200,19 @@ async function openPreview(id){
   closePreview(); shown = row;
   document.getElementById('pvFields').innerHTML = PREVIEW_FIELDS.map(([label, key]) =>
     `<div class="pv-item"><span>${label}</span><b>${esc(key === 'date_of_joining' ? day(row[key]) : row[key] || '—')}</b></div>`).join('');
-  const box = document.getElementById('pvPhoto');
-  box.textContent = 'Loading photo…';
+  const box = document.getElementById('pvCards');
+  box.textContent = 'Making the ID card…';
   document.getElementById('preview').classList.add('open');
-  const ext = row.photo_name.split('.').pop().toLowerCase();
-  if (!['jpg','jpeg','png','webp'].includes(ext)) { box.textContent = `${row.photo_name} (no preview for this file type)`; return; }
-  const blob = await fetchFile('photo', id);
-  if (shown !== row) return;                                // closed or another one opened meanwhile
-  photoUrl = URL.createObjectURL(blob);
-  const img = document.createElement('img'); img.src = photoUrl; img.alt = 'Passport size photo';
-  box.replaceChildren(img);
+  try {
+    const blobs = await Promise.all(['front', 'back'].map(side => fetchFile(`card/${encodeURIComponent(id)}/image`, side)));
+    if (shown !== row) return;                              // closed or another one opened meanwhile
+    cardUrls = blobs.map(b => URL.createObjectURL(b));
+    box.replaceChildren(...cardUrls.map((u, n) => Object.assign(document.createElement('img'), {src: u, alt: n ? 'ID card, back' : 'ID card, front'})));
+  } catch (ex) { box.textContent = 'The ID card could not be shown.'; }
 }
 function closePreview(){
   document.getElementById('preview').classList.remove('open'); shown = null;
-  if (photoUrl) { URL.revokeObjectURL(photoUrl); photoUrl = ''; }
+  cardUrls.forEach(u => URL.revokeObjectURL(u)); cardUrls = [];
 }
 async function sendMail(email){
   email = email.trim();
@@ -220,6 +231,7 @@ function showTab(k){
   document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t.dataset.kind===k));
   document.getElementById('sendTitle').textContent = `Send ${mailName(k)}`;
   document.getElementById('search').value = '';
+  document.getElementById('xlBoth').hidden = k === 'welcome-kit';
   render();
   return load();
 }
@@ -231,9 +243,9 @@ document.getElementById('rows').addEventListener('click', e => {
 });
 document.getElementById('preview').addEventListener('click', e => { if (e.target.id === 'preview') closePreview(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') closePreview(); });
-document.getElementById('xlMonth').onclick = () => excel(document.getElementById('month').value).catch(ex => toast(ex.message, 'error'));
-document.getElementById('xlAll').onclick = () => excel(null).catch(ex => toast(ex.message, 'error'));
-for (const [id, what] of [['pvForm','pdf'], ['pvImage','photo']])
+for (const [id, what] of [['xlTab', 'tab'], ['xlBoth', 'both']])
+  document.getElementById(id).onclick = () => excel(what).catch(ex => toast(ex.message, 'error'));
+for (const [id, what] of [['pvCard','card'], ['pvForm','pdf'], ['pvImage','photo']])
   document.getElementById(id).onclick = () => download(what).catch(ex => toast(ex.message, 'error'));
 showTab('id-card').then(()=>{document.getElementById('ls').style.display='none';document.getElementById('app').style.display='block';})
   .catch(e=>{ document.getElementById('ls').textContent = e.message; });

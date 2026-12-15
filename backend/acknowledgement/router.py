@@ -7,12 +7,14 @@ a public page. No login: the long random token in the link is the key, a link ac
 never shows the answer back.
 
   Database "Acknowledgement": collections "ID_acknowledgement", "Welcomekit_acknowledgement", "ID_card_form"
-  (photos of the ID Card Form in GridFS "ID_card_photos")
+  (photos of the ID Card Form in GridFS "ID_card_photos", the virtual ID cards made from them in "ID_cards")
   One document per request: {email, token, status, responded_at, created_at, created_by, sent_at, sent_by}
     acknowledgements: status "pending" | "received" | "not_received", emp_code, reporting_partner, received_date
     ID card form:     status "pending" | "submitted", name, reporting_partner, phone, date_of_joining,
                       emergency_contact, emp_code, blood_group, photo_id, photo_name
 """
+import base64
+import logging
 import os
 import re
 import secrets
@@ -26,11 +28,12 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Resp
 from pydantic import BaseModel
 
 from backend.access_manager.router import has_admin_module
-from backend.acknowledgement import excel, form_pdf, mailer
+from backend.acknowledgement import excel, form_pdf, id_card, mailer
 from backend.auth import get_current_user
 from backend.database import acknowledgement_db
 from backend.kyc_form.router import PARTNERS      # the firm's partners, as on the KYC form
 
+log = logging.getLogger("acknowledgement")
 router = APIRouter(prefix="/acknowledgement", tags=["Acknowledgement"])
 
 # URL key -> (name shown to people, collection)
@@ -59,6 +62,49 @@ def _photos():
     return gridfs.GridFS(acknowledgement_db, collection="ID_card_photos")
 
 
+def _cards():
+    return gridfs.GridFS(acknowledgement_db, collection="ID_cards")
+
+
+def _store_card(values: dict, photo: Optional[bytes]):
+    """Make the virtual ID card from the form's answers and keep the PDF in GridFS -> (file id, pdf) or (None, None).
+    A card that cannot be made never stops the form from being saved: the admin can make it again later."""
+    try:
+        pdf = id_card.build_pdf(values, photo)
+        name = "IDCard_" + re.sub(r"[^A-Za-z0-9]+", "_", f"{values.get('emp_code')}_{values.get('name')}") + ".pdf"
+        return _cards().put(pdf, filename=name, contentType="application/pdf"), pdf
+    except Exception:
+        log.exception("ID card could not be made")
+        return None, None
+
+
+def _card_pdf(doc) -> bytes:
+    """The stored card of a submitted form; made now (and kept) when it is missing, as for forms filled in before cards existed."""
+    if doc.get("card_id"):
+        try:
+            return _cards().get(doc["card_id"]).read()
+        except gridfs.errors.NoFile:
+            pass
+    photo = None
+    if doc.get("photo_id"):
+        try:
+            photo = _photos().get(doc["photo_id"]).read()
+        except gridfs.errors.NoFile:
+            pass
+    card_id, pdf = _store_card(doc, photo)
+    if not pdf:
+        raise HTTPException(500, "The ID card could not be made")
+    KINDS[FORM][1].update_one({"_id": doc["_id"]}, {"$set": {"card_id": card_id}})
+    return pdf
+
+
+def _submitted(request_id: str):
+    doc = KINDS[FORM][1].find_one({"_id": ObjectId(request_id)}) if ObjectId.is_valid(request_id) else None
+    if not doc or doc.get("status") != "submitted":
+        raise HTTPException(404, "ID card not found")
+    return doc
+
+
 def _partner(value: Optional[str]) -> str:
     value = " ".join((value or "").split())
     if value not in PARTNERS:
@@ -71,6 +117,7 @@ def _emp_code(value: Optional[str]) -> str:
     if not EMP_CODE_RE.match(code):
         raise HTTPException(400, "Enter your employee code (for example JHS1234)")
     return code
+XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}$")
 _IST = timezone(timedelta(hours=5, minutes=30))
 
@@ -103,22 +150,56 @@ def access_check(current_user: str = Depends(get_current_user)):
     return {"is_admin": is_acknowledgement_admin(current_user)}
 
 
+def _range(start: Optional[str], end: Optional[str]):
+    """The chosen days (both included, India time) as UTC times; either end may be left open."""
+    try:
+        first = date.fromisoformat(start) if start else None
+        last = date.fromisoformat(end) if end else None
+    except ValueError:
+        raise HTTPException(400, "Choose valid dates")
+    if first and last and last < first:
+        raise HTTPException(400, "The end date is before the start date")
+    low = datetime(first.year, first.month, first.day, tzinfo=_IST).astimezone(timezone.utc) if first else None
+    nxt = last + timedelta(days=1) if last else None
+    high = datetime(nxt.year, nxt.month, nxt.day, tzinfo=_IST).astimezone(timezone.utc) if nxt else None
+    return low, high
+
+
+def _label(start: Optional[str], end: Optional[str]) -> str:
+    return f"{start or 'start'}_to_{end or 'today'}" if (start or end) else "All"
+
+
+def _sent_between(low, high):
+    """Mongo filter on the day a request was first sent."""
+    span = {**({"$gte": low} if low else {}), **({"$lt": high} if high else {})}
+    return {"created_at": span} if span else {}
+
+
+@router.get("/admin/combined/excel")
+def download_combined(start: Optional[str] = None, end: Optional[str] = None, _: str = Depends(require_admin)):
+    """ID Card Form and ID Card acknowledgement of the same person on one row (same e-mail or employee code)."""
+    low, high = _range(start, end)
+    forms = list(KINDS[FORM][1].find({}))
+    acks = list(KINDS["id-card"][1].find({}))
+
+    def in_range(doc):
+        at = doc.get("created_at")
+        if not at:
+            return not (low or high)
+        at = at.replace(tzinfo=at.tzinfo or timezone.utc)
+        return (not low or at >= low) and (not high or at < high)
+    data = excel.build_combined(excel.combine(forms, acks, in_range))
+    return Response(data, media_type=XLSX, headers={
+        "Content-Disposition": f"attachment; filename=ID_Card_Form_and_Acknowledgement_{_label(start, end)}.xlsx"})
+
+
 @router.get("/admin/{kind}/excel")
-def download_excel(kind: str, month: Optional[str] = None, _: str = Depends(require_admin)):
-    """Every request of the tab, or only those first sent in `month` (YYYY-MM, India time)."""
+def download_excel(kind: str, start: Optional[str] = None, end: Optional[str] = None, _: str = Depends(require_admin)):
+    """Every request of the tab, or only those first sent from `start` to `end` (YYYY-MM-DD, both included)."""
     item, coll = _kind(kind)
-    query = {}
-    if month:
-        if not re.match(r"^\d{4}-(0[1-9]|1[0-2])$", month):
-            raise HTTPException(400, "Choose a month")
-        year, mon = int(month[:4]), int(month[5:])
-        start = datetime(year, mon, 1, tzinfo=_IST)
-        end = datetime(year + (mon == 12), mon % 12 + 1, 1, tzinfo=_IST)
-        query = {"created_at": {"$gte": start.astimezone(timezone.utc), "$lt": end.astimezone(timezone.utc)}}
-    data = excel.build(item, list(coll.find(query).sort("created_at", 1)), kind == FORM)
-    label = item.replace(" ", "_") + ("_Acknowledgement" if kind != FORM else "") + "_" + (month or "All")
-    return Response(data, media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                    headers={"Content-Disposition": f"attachment; filename={label}.xlsx"})
+    data = excel.build(item, list(coll.find(_sent_between(*_range(start, end))).sort("created_at", 1)), kind == FORM)
+    label = item.replace(" ", "_") + ("_Acknowledgement" if kind != FORM else "") + "_" + _label(start, end)
+    return Response(data, media_type=XLSX, headers={"Content-Disposition": f"attachment; filename={label}.xlsx"})
 
 
 @router.get("/admin/{kind}")
@@ -133,6 +214,21 @@ def list_requests(kind: str, _: str = Depends(require_admin)):
         "sent_at": _iso(d.get("sent_at")), "sent_by": d.get("sent_by", ""),
         "responded_at": _iso(d.get("responded_at")),
     } for d in coll.find({}).sort("sent_at", -1)]}
+
+
+@router.get("/admin/id-card-form/card/{request_id}")
+def download_card(request_id: str, _: str = Depends(require_admin)):
+    doc = _submitted(request_id)
+    name = "IDCard_" + re.sub(r"[^A-Za-z0-9]+", "_", f"{doc.get('emp_code')}_{doc.get('name')}")
+    return Response(_card_pdf(doc), media_type="application/pdf", headers={"Content-Disposition": f"attachment; filename={name}.pdf"})
+
+
+@router.get("/admin/id-card-form/card/{request_id}/image/{side}")
+def card_image(request_id: str, side: str, _: str = Depends(require_admin)):
+    if side not in ("front", "back"):
+        raise HTTPException(404, "ID card not found")
+    return Response(id_card.render_png(_card_pdf(_submitted(request_id)), 0 if side == "front" else 1),
+                    media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
 @router.get("/admin/id-card-form/photo/{request_id}")
@@ -252,14 +348,25 @@ def submit_id_card_form(token: str,
         raise HTTPException(400, "That file does not look like a " + ext.upper() + " file")
 
     photo_id = _photos().put(data, filename=filename, contentType=PHOTO_TYPES[ext][0])
+    card_id, card = _store_card(values, data)
     result = coll.update_one(
         {"token": token, "status": "pending"},
-        {"$set": {**values, "status": "submitted", "photo_id": photo_id, "photo_name": filename,
+        {"$set": {**values, "status": "submitted", "photo_id": photo_id, "photo_name": filename, "card_id": card_id,
                   "responded_at": datetime.now(timezone.utc)}})
     if not result.matched_count:                      # two submissions at once: the first one wins
         _photos().delete(photo_id)
+        if card_id:
+            _cards().delete(card_id)
         raise HTTPException(409, "Your answer has already been recorded")
-    return {"success": True}
+    # The person sees the card they just made; it is not available again through the link.
+    shown = {}
+    if card:
+        try:
+            shown = {"card": {side: "data:image/png;base64," + base64.b64encode(id_card.render_png(card, i, 2.5)).decode()
+                              for i, side in enumerate(("front", "back"))}}
+        except Exception:
+            log.exception("ID card preview could not be made")
+    return {"success": True, **shown}
 
 
 class AnswerBody(BaseModel):
