@@ -7,12 +7,17 @@ from backend.acknowledgement import mailer, router as ack
 from backend.auth import get_current_user
 
 
+CARD_MAILS = []      # (to, name, pdf, file name) of every "your ID card is ready" mail
+
+
 @pytest.fixture
 def env(monkeypatch):
     for _, coll in ack.KINDS.values():
         coll.delete_many({})
     sent = []
+    CARD_MAILS.clear()
     monkeypatch.setattr(mailer, "send", lambda to, item, url: sent.append((to, item, url)) or "")
+    monkeypatch.setattr(mailer, "send_card", lambda to, name, pdf, filename: CARD_MAILS.append((to, name, pdf, filename)) or "")
     monkeypatch.setattr(ack, "has_admin_module", lambda empid, key: empid == "JHS1")
     monkeypatch.delenv("ACK_BASE_URL", raising=False)
     monkeypatch.setenv("APP_BASE_URL", "https://production.test")       # must be ignored
@@ -145,42 +150,42 @@ def test_excel_date_range_and_overall(env):
     assert client.get("/acknowledgement/admin/bogus/excel").status_code == 404
 
 
-def test_combined_excel_joins_form_and_acknowledgement(env):
+def test_combined_excel_has_two_sheets_with_their_own_columns(env):
     from datetime import datetime, timezone
+    from io import BytesIO
+    from openpyxl import load_workbook
     client, sent, _ = env
     forms, acks = ack.KINDS["id-card-form"][1], ack.KINDS["id-card"][1]
     day = lambda d: datetime(2026, 12, d, 6, 0, tzinfo=timezone.utc)
     forms.insert_many([
-        {"email": "anna@home.com", "token": "f1", "status": "submitted", "name": "Anna", "emp_code": "JHS10", "reporting_partner": "Amit More",
-         "phone": "9876543210", "created_at": day(1)},
+        {"email": "anna@home.com", "token": "f1", "status": "submitted", "name": "Anna", "emp_code": "JHS10", "created_at": day(1)},
         {"email": "ben@home.com", "token": "f2", "status": "pending", "created_at": day(2)},
-        {"email": "cara@home.com", "token": "f3", "status": "submitted", "name": "Cara", "emp_code": "JHS30", "created_at": day(3)},
-        {"email": "dev@home.com", "token": "f4", "status": "submitted", "name": "Dev", "emp_code": "JHS40", "created_at": day(4)}])
+        {"email": "cara@home.com", "token": "f3", "status": "submitted", "name": "Cara", "emp_code": "JHS30", "created_at": day(3)}])
     acks.insert_many([
-        # same person as Anna, matched by employee code (typed with a space), sent to a different address, a month later
-        {"email": "anna@work.com", "token": "a1", "status": "received", "emp_code": "jhs 10", "received_date": "2027-01-09",
-         "created_at": datetime(2027, 1, 5, tzinfo=timezone.utc)},
-        # same person as Ben, matched by e-mail only
-        {"email": "BEN@home.com", "token": "a2", "status": "pending", "created_at": day(5)},
-        # no form at all
+        # Anna by employee code (typed with a space), sent to another address, a month later
+        {"email": "anna@work.com", "token": "a1", "status": "received", "emp_code": "jhs 10", "created_at": datetime(2027, 1, 5, tzinfo=timezone.utc)},
+        {"email": "BEN@home.com", "token": "a2", "status": "pending", "created_at": day(5)},      # Ben by e-mail
         {"email": "eve@x.com", "token": "a3", "status": "not_received", "emp_code": "JHS50", "created_at": day(6)}])
-    rows = {r[0] or r[3] or r[12]: r for r in _sheet(client, "/acknowledgement/admin/combined/excel")[1:]}
-    head = _sheet(client, "/acknowledgement/admin/combined/excel")[0]
-    col = lambda r, name: r[head.index(name)]
-    anna = rows["JHS10"]
-    assert (col(anna, "Name"), col(anna, "Reporting partner"), col(anna, "Acknowledgement e-mail"),
-            col(anna, "Acknowledgement status"), col(anna, "Progress")) == ("Anna", "Amit More", "anna@work.com", "Received", "ID card received")
-    assert col(rows["ben@home.com"], "Progress") == "ID card form sent, not filled yet"
-    assert col(rows["JHS30"], "Progress") == "ID card form filled, acknowledgement not sent"
-    assert col(rows["JHS30"], "Acknowledgement status") == "Not sent"
-    assert col(rows["JHS50"], "Form status") == "Not sent" and col(rows["JHS50"], "Progress") == "ID card NOT received"
-    assert len(rows) == 5                                                                  # Anna, Ben, Cara, Dev, Eve
-    assert all(c != " " for r in rows.values() for c in r)                                  # empty cells stay empty
 
-    # a range picks people with any request in it; each side still shows its latest request
-    rows = _sheet(client, "/acknowledgement/admin/combined/excel?start=2026-12-01&end=2026-12-01")[1:]
-    assert [r[0] for r in rows] == ["JHS10"] and rows[0][head.index("Acknowledgement status")] == "Received"
-    assert _sheet(client, "/acknowledgement/admin/combined/excel?start=2027-02-01")[1:] == []
+    def sheets(path):
+        r = client.get(path)
+        assert r.status_code == 200 and "spreadsheetml" in r.headers["content-type"], r.text
+        wb = load_workbook(BytesIO(r.content))
+        return {ws.title: [list(row) for row in ws.values] for ws in wb.worksheets}
+    book = sheets("/acknowledgement/admin/combined/excel")
+    assert list(book) == ["ID Card Form", "ID Card Acknowledgement"]
+    form, ackn = book["ID Card Form"], book["ID Card Acknowledgement"]
+    assert "Name" in form[0] and "Name" not in ackn[0] and "Date received" in ackn[0] and "Date received" not in form[0]   # columns are not mixed
+    assert len(form) == 1 + 3 and len(ackn) == 1 + 3
+    other = lambda sheet: {row[0]: row[-1] for row in sheet[1:]}
+    assert other(form) == {"anna@home.com": "Received", "ben@home.com": "Pending", "cara@home.com": "Not sent"}
+    assert other(ackn) == {"anna@work.com": "Submitted", "BEN@home.com": "Pending", "eve@x.com": "Not sent"}
+    assert all(c != " " for sheet in book.values() for row in sheet for c in row)          # empty cells stay empty
+
+    # a range limits each sheet to its own requests; the other-sheet column still looks at everything
+    book = sheets("/acknowledgement/admin/combined/excel?start=2026-12-01&end=2026-12-01")
+    assert [r[0] for r in book["ID Card Form"][1:]] == ["anna@home.com"] and book["ID Card Form"][1][-1] == "Received"
+    assert book["ID Card Acknowledgement"][1:] == []
     assert client.get("/acknowledgement/admin/combined/excel?end=bad").status_code == 400
 
 
@@ -205,6 +210,9 @@ def test_id_card_is_made_stored_and_shown(env):
     r = client.post(url, data=data, files={"photo": ("me.png", _png(), "image/png")})
     assert r.status_code == 200
     assert base64.b64decode(r.json()["card"]["front"].split(",")[1]).startswith(b"\x89PNG")      # shown to the person once
+    (to, name, pdf, filename), = CARD_MAILS                                                      # and mailed to who filled the form
+    assert (to, name, filename) == ("card@x.com", "Anjali Maurya", "IDCard_JHS1603_Anjali_Maurya.pdf") and pdf.startswith(b"%PDF")
+    assert ack.KINDS["id-card-form"][1].find_one({}).get("card_mailed_at")
     doc = ack.KINDS["id-card-form"][1].find_one({})
     stored = ack._cards().get(doc["card_id"])                                                    # kept in GridFS
     assert stored.filename == "IDCard_JHS1603_Anjali_Maurya.pdf" and len(PdfReader(BytesIO(stored.read())).pages) == 2
@@ -249,3 +257,24 @@ def test_card_images_can_be_rendered_at_the_same_time():
     [t.start() for t in threads]
     [t.join() for t in threads]
     assert len(done) == 6
+
+
+def test_card_mail_body_and_attachment(monkeypatch):
+    import base64
+    posted = {}
+    monkeypatch.setenv("TENANT_AP", "t"); monkeypatch.setenv("CLIENT_AP", "c"); monkeypatch.setenv("CLIENT_SECRET_AP", "s"); monkeypatch.setenv("SENDER_AP", "hr@x.com")
+
+    class Resp:
+        def __init__(self, code, data=None): self.status_code, self._d = code, data or {}
+        def json(self): return self._d
+    def fake_post(url, **kw):
+        if "oauth2" in url:
+            return Resp(200, {"access_token": "tok"})
+        posted.update(kw["json"]["message"]); return Resp(202)
+    monkeypatch.setattr(mailer.requests, "post", fake_post)
+    assert mailer.send_card("a@x.com", "Anjali <b>", b"%PDF-1.4 x", "IDCard_J1.pdf") == ""
+    body = posted["body"]["content"]
+    assert "virtual ID card" in body and "contact HR" in body and "Anjali &lt;b&gt;" in body        # name is escaped
+    att, = posted["attachments"]
+    assert att["name"] == "IDCard_J1.pdf" and base64.b64decode(att["contentBytes"]) == b"%PDF-1.4 x"
+    assert posted["toRecipients"][0]["emailAddress"]["address"] == "a@x.com"

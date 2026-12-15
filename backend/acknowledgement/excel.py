@@ -1,5 +1,5 @@
 # backend/acknowledgement/excel.py
-"""Excel workbooks: one tab's requests, and the ID Card Form joined with the ID Card acknowledgement."""
+"""Excel workbooks: one tab's requests, and one workbook with the ID Card Form and the ID Card acknowledgement on two sheets."""
 from datetime import date, datetime, timedelta, timezone
 from io import BytesIO
 
@@ -51,21 +51,10 @@ def _created(doc):
     return doc.get("created_at") or datetime.min
 
 
-def _progress(form, ack) -> str:
-    """Where this person's ID card stands, from the form and the acknowledgement."""
-    if form and form.get("status") != "submitted":
-        return "ID card form sent, not filled yet"
-    if not ack:
-        return "ID card form filled, acknowledgement not sent" if form else ""
-    return {"pending": "Waiting for acknowledgement", "received": "ID card received",
-            "not_received": "ID card NOT received"}.get(ack.get("status"), "")
-
-
-def combine(forms: list, acks: list, in_range) -> list:
-    """One row per person. Records are the same person when they share an e-mail or an employee code.
-    A person is listed when any of their requests is in range (`in_range(doc)`), and each side shows their
-    latest request, even if it was sent outside the range, so a form from December can show the January
-    acknowledgement. -> [(form or None, ack or None)]"""
+def _linked_status(forms: list, acks: list):
+    """Records belong to the same person when they share an e-mail or an employee code. Returns two dicts, keyed by
+    the record's _id: for each form, the status of that person's latest acknowledgement, and for each acknowledgement,
+    the status of their latest ID Card Form ("Not sent" when there is none)."""
     docs = [("form", d) for d in forms] + [("ack", d) for d in acks]
     parent = list(range(len(docs)))
 
@@ -86,41 +75,31 @@ def combine(forms: list, acks: list, in_range) -> list:
     groups = {}
     for i, item in enumerate(docs):
         groups.setdefault(find(i), []).append(item)
-    rows = []
+    label = lambda d: STATUS.get(d.get("status"), "Not sent") if d else "Not sent"
+    on_form, on_ack = {}, {}
     for members in groups.values():
-        if not any(in_range(d) for _, d in members):
-            continue
         latest = lambda side: max((d for s, d in members if s == side), key=_created, default=None)
-        rows.append((latest("form"), latest("ack")))
-    rows.sort(key=lambda r: _created(r[0] or r[1]))
-    return rows
+        form, ack = latest("form"), latest("ack")
+        for side, d in members:
+            (on_form if side == "form" else on_ack)[d["_id"]] = label(ack if side == "form" else form)
+    return on_form, on_ack
 
 
-def build_combined(rows: list) -> bytes:
-    """rows from combine(): the ID Card Form details followed by the acknowledgement of the same person."""
-    def pick(form, ack, key):
-        return (form or {}).get(key) or (ack or {}).get(key) or ""
-    cols = [
-        ("Employee code", lambda f, a: pick(f, a, "emp_code"), 14, None),
-        ("Name", lambda f, a: (f or {}).get("name") or "", 26, None),
-        ("Reporting partner", lambda f, a: pick(f, a, "reporting_partner"), 24, None),
-        ("Form e-mail", lambda f, a: (f or {}).get("email") or "", 32, None),
-        ("Phone number", lambda f, a: (f or {}).get("phone") or "", 16, "@"),
-        ("Date of joining", lambda f, a: _day((f or {}).get("date_of_joining")), 16, "dd-mmm-yyyy"),
-        ("Emergency contact number", lambda f, a: (f or {}).get("emergency_contact") or "", 24, "@"),
-        ("Blood group", lambda f, a: (f or {}).get("blood_group") or "", 12, None),
-        ("Photo file", lambda f, a: (f or {}).get("photo_name") or "", 24, None),
-        ("Form status", lambda f, a: STATUS.get((f or {}).get("status"), "Not sent") if f else "Not sent", 14, None),
-        ("Form sent on", lambda f, a: _when((f or {}).get("created_at")), 20, "dd-mmm-yyyy hh:mm"),
-        ("Form filled on", lambda f, a: _when((f or {}).get("responded_at")), 20, "dd-mmm-yyyy hh:mm"),
-        ("Acknowledgement e-mail", lambda f, a: (a or {}).get("email") or "", 32, None),
-        ("Acknowledgement status", lambda f, a: STATUS.get((a or {}).get("status"), "Not sent") if a else "Not sent", 22, None),
-        ("Date received", lambda f, a: _day((a or {}).get("received_date")), 16, "dd-mmm-yyyy"),
-        ("Acknowledged on", lambda f, a: _when((a or {}).get("responded_at")), 20, "dd-mmm-yyyy hh:mm"),
-        ("Acknowledgement sent on", lambda f, a: _when((a or {}).get("created_at")), 22, "dd-mmm-yyyy hh:mm"),
-        ("Progress", _progress, 40, None),
-    ]
-    return _workbook("ID Card tracking", cols, rows, lambda row, c: c[1](*row))
+def build_two_sheets(forms: list, acks: list, all_forms: list, all_acks: list) -> bytes:
+    """Sheet 1: the ID Card Form requests in `forms`. Sheet 2: the ID Card acknowledgements in `acks`. Each sheet keeps
+    its own columns, plus one column saying where the same person stands on the other sheet (matched over all_forms and
+    all_acks, so a form from December still finds the acknowledgement that went out in January)."""
+    on_form, on_ack = _linked_status(all_forms, all_acks)
+    wb = Workbook()
+    sheets = (
+        (wb.active, "ID Card Form", _columns(True) + [("ID Card acknowledgement (same person)", lambda d: on_form.get(d["_id"], "Not sent"), 34, None)], forms),
+        (wb.create_sheet(), "ID Card Acknowledgement", _columns(False) + [("ID Card Form (same person)", lambda d: on_ack.get(d["_id"], "Not sent"), 28, None)], acks))
+    for ws, title, cols, items in sheets:
+        ws.title = title
+        _fill(ws, cols, items, lambda doc, c: c[1](doc))
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
 
 
 def build(title: str, docs: list, is_form: bool) -> bytes:
@@ -131,6 +110,13 @@ def _workbook(title: str, cols: list, items: list, value) -> bytes:
     wb = Workbook()
     ws = wb.active
     ws.title = title[:31]
+    _fill(ws, cols, items, value)
+    out = BytesIO()
+    wb.save(out)
+    return out.getvalue()
+
+
+def _fill(ws, cols: list, items: list, value) -> None:
     ws.append([c[0] for c in cols])
     for cell in ws[1]:
         cell.font = Font(bold=True, color="FFFFFF")
@@ -148,6 +134,3 @@ def _workbook(title: str, cols: list, items: list, value) -> bytes:
         ws.column_dimensions[get_column_letter(i)].width = c[2]
     ws.freeze_panes = "A2"
     ws.auto_filter.ref = ws.dimensions
-    out = BytesIO()
-    wb.save(out)
-    return out.getvalue()

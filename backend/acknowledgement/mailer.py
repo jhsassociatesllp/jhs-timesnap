@@ -7,6 +7,7 @@ Acknowledgement request mail, sent through Microsoft Graph with its OWN app regi
 The token is fetched here on purpose: backend/buddy_referral/notify.py caches ONE Graph token for a different
 app registration, so sharing it would send with the wrong app's token.
 """
+import base64
 import html
 import logging
 import os
@@ -102,7 +103,26 @@ def send(recipient: str, item: str, url: str) -> str:
     return _graph_mail(recipient, f"{LOOK[item][2]} — JHS Associates", build_html(item, url))
 
 
-def _graph_mail(recipient: str, subject: str, body: str) -> str:
+def build_card_html(name: str) -> str:
+    colour, soft, title = "#7c3aed", "#f5f3ff", "Your ID Card"
+    rows = f"""<tr><td align="center" style="padding:30px 36px 8px 36px;font-family:{FONT};font-size:16px;line-height:25px;">
+    <div style="font-size:20px;font-weight:700;padding-bottom:8px;">Hello {html.escape(name or "")}!</div>
+    Your <strong>virtual ID card</strong> has been created. You will find it attached to this mail as a PDF.
+  </td></tr>
+  <tr><td align="center" style="padding:14px 36px 28px 36px;font-family:{FONT};font-size:15px;line-height:24px;color:#374151;">
+    Please contact HR for your ID card.
+  </td></tr>"""
+    return _shell(colour, soft, title, "Your virtual ID card has been created", rows)
+
+
+def send_card(recipient: str, name: str, pdf: bytes, filename: str) -> str:
+    """The mail telling the employee their virtual ID card is ready, with the card PDF attached.
+    -> "" when accepted, otherwise a message saying why not. Never raises."""
+    return _graph_mail(recipient, "Your virtual ID card — JHS Associates", build_card_html(name),
+                       [(filename, "application/pdf", pdf)])
+
+
+def _graph_mail(recipient: str, subject: str, body: str, attachments: tuple = ()) -> str:
     tenant, client_id = _env("TENANT_AP"), _env("CLIENT_AP")
     secret, sender = _env("CLIENT_SECRET_AP"), _env("SENDER_AP")
     if not (tenant and client_id and secret and sender):
@@ -121,7 +141,10 @@ def _graph_mail(recipient: str, subject: str, body: str) -> str:
             f"https://graph.microsoft.com/v1.0/users/{quote(sender, safe='@')}/sendMail",
             json={"message": {"subject": subject,
                               "body": {"contentType": "HTML", "content": body},
-                              "toRecipients": [{"emailAddress": {"address": recipient}}]},
+                              "toRecipients": [{"emailAddress": {"address": recipient}}],
+                              **({"attachments": [{"@odata.type": "#microsoft.graph.fileAttachment", "name": n, "contentType": t,
+                                                   "contentBytes": base64.b64encode(data).decode()} for n, t, data in attachments]}
+                                 if attachments else {})},
                   "saveToSentItems": True},
             headers={"Authorization": f"Bearer {token.json()['access_token']}"},
             timeout=20,

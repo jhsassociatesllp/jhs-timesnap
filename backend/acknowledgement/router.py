@@ -177,18 +177,12 @@ def _sent_between(low, high):
 
 @router.get("/admin/combined/excel")
 def download_combined(start: Optional[str] = None, end: Optional[str] = None, _: str = Depends(require_admin)):
-    """ID Card Form and ID Card acknowledgement of the same person on one row (same e-mail or employee code)."""
+    """One workbook, two sheets: the ID Card Form requests and the ID Card acknowledgements, each with its own columns."""
     low, high = _range(start, end)
-    forms = list(KINDS[FORM][1].find({}))
-    acks = list(KINDS["id-card"][1].find({}))
-
-    def in_range(doc):
-        at = doc.get("created_at")
-        if not at:
-            return not (low or high)
-        at = at.replace(tzinfo=at.tzinfo or timezone.utc)
-        return (not low or at >= low) and (not high or at < high)
-    data = excel.build_combined(excel.combine(forms, acks, in_range))
+    form_coll, ack_coll = KINDS[FORM][1], KINDS["id-card"][1]
+    query = _sent_between(low, high)
+    data = excel.build_two_sheets(list(form_coll.find(query).sort("created_at", 1)), list(ack_coll.find(query).sort("created_at", 1)),
+                                  list(form_coll.find({})), list(ack_coll.find({})))
     return Response(data, media_type=XLSX, headers={
         "Content-Disposition": f"attachment; filename=ID_Card_Form_and_Acknowledgement_{_label(start, end)}.xlsx"})
 
@@ -358,6 +352,10 @@ def submit_id_card_form(token: str,
         if card_id:
             _cards().delete(card_id)
         raise HTTPException(409, "Your answer has already been recorded")
+    # The card is mailed to the address the link was sent to. A mail problem never undoes the submission.
+    if card:
+        problem = mailer.send_card(doc["email"], values["name"], card, "IDCard_" + re.sub(r"[^A-Za-z0-9]+", "_", f"{values['emp_code']}_{values['name']}") + ".pdf")
+        coll.update_one({"token": token}, {"$set": {"card_mailed_at": datetime.now(timezone.utc)} if not problem else {"card_mail_error": problem}})
     # The person sees the card they just made; it is not available again through the link.
     shown = {}
     if card:
