@@ -3714,292 +3714,41 @@ function pasteRow(button) {
 
 
 
-// function exportTimesheetToExcel() {
-//   try {
-//     // ✅ 1️⃣ Employee Details
-//     const empDetails = {
-//       "Employee ID": document.getElementById("employeeId")?.value || "",
-//       "Employee Name": document.getElementById("employeeName")?.value || "",
-//       "Designation": document.getElementById("designation")?.value || "",
-//       "Gender": document.getElementById("gender")?.value || "",
-//       "Partner": document.getElementById("partner")?.value || "",
-//       "Reporting Manager": document.getElementById("reportingManager")?.value || "",
-//     };
-
-//     // ✅ 2️⃣ Timesheet Table Data
-//     const tableRows = [];
-//     document.querySelectorAll(".timesheet-section tbody tr").forEach((tr, idx) => {
-//       tableRows.push({
-//         "S.No": idx + 1,
-//         Date: tr.querySelector(".date-field")?.value || "",
-//         Location: tr.querySelector(".location-select")?.value || "",
-//         "Project Start": tr.querySelector(".project-start")?.value || "",
-//         "Project End": tr.querySelector(".project-end")?.value || "",
-//         Client: tr.querySelector(".client-field")?.value || "",
-//         Project: tr.querySelector(".project-field")?.value || "",
-//         "Project Code": tr.querySelector(".project-code")?.value || "",
-//         "Reporting Manager (Entry)": tr.querySelector(".reporting-manager-field")?.value || "",
-//         Activity: tr.querySelector(".activity-field")?.value || "",
-//         "Project Hours": tr.querySelector(".project-hours-field")?.value || "",
-//         Billable: tr.querySelector(".billable-select")?.value || "",
-//         Remarks: tr.querySelector(".remarks-field")?.value || "",
-//       });
-//     });
-
-//     // ✅ 3️⃣ Feedback Section
-//     const feedbackDetails = {
-//       "3 HITS": document.getElementById("hits")?.value || "",
-//       "3 MISSES": document.getElementById("misses")?.value || "",
-//       "Feedback HR": document.getElementById("feedback_hr")?.value || "",
-//       "Feedback IT": document.getElementById("feedback_it")?.value || "",
-//       "Feedback CRM": document.getElementById("feedback_crm")?.value || "",
-//       "Feedback Others": document.getElementById("feedback_others")?.value || "",
-//     };
-
-//     // ✅ 4️⃣ Combine all data row-wise
-//     const wsData = [];
-
-//     // Title Row
-//     wsData.push(["JHS Timesheet Report"]);
-//     wsData.push([]);
-
-//     // Employee Details (Row-wise)
-//     wsData.push(["Employee Details"]);
-//     wsData.push([
-//       "Employee ID",
-//       "Employee Name",
-//       "Designation",
-//       "Gender",
-//       "Partner",
-//       "Reporting Manager",
-//     ]);
-//     wsData.push([
-//       empDetails["Employee ID"],
-//       empDetails["Employee Name"],
-//       empDetails["Designation"],
-//       empDetails["Gender"],
-//       empDetails["Partner"],
-//       empDetails["Reporting Manager"],
-//     ]);
-
-//     wsData.push([]);
-
-//     // Timesheet Data (Row-wise)
-//     wsData.push(["Timesheet Data"]);
-//     const headers = Object.keys(tableRows[0] || {});
-//     wsData.push(headers);
-//     tableRows.forEach((row) => {
-//       wsData.push(headers.map((h) => row[h]));
-//     });
-
-//     wsData.push([]);
-
-//     // Feedback (Row-wise)
-//     wsData.push(["Employee Feedback"]);
-//     wsData.push([
-//       "3 HITS",
-//       "3 MISSES",
-//       "Feedback HR",
-//       "Feedback IT",
-//       "Feedback CRM",
-//       "Feedback Others",
-//     ]);
-//     wsData.push([
-//       feedbackDetails["3 HITS"],
-//       feedbackDetails["3 MISSES"],
-//       feedbackDetails["Feedback HR"],
-//       feedbackDetails["Feedback IT"],
-//       feedbackDetails["Feedback CRM"],
-//       feedbackDetails["Feedback Others"],
-//     ]);
-
-//     // ✅ 5️⃣ Convert to worksheet
-//     const ws = XLSX.utils.aoa_to_sheet(wsData);
-
-//     // ✅ 6️⃣ Merge title row
-//     const mergeCols = Math.max(...wsData.map((r) => r.length));
-//     ws["!merges"] = [{ s: { r: 0, c: 0 }, e: { r: 0, c: mergeCols - 1 } }];
-
-//     // ✅ 7️⃣ Basic Styling (borders, bold headings, colors)
-//     const range = XLSX.utils.decode_range(ws["!ref"]);
-//     for (let R = range.s.r; R <= range.e.r; ++R) {
-//       for (let C = range.s.c; C <= range.e.c; ++C) {
-//         const cellRef = XLSX.utils.encode_cell({ r: R, c: C });
-//         if (!ws[cellRef]) continue;
-//         const val = ws[cellRef].v;
-
-//         // Borders
-//         ws[cellRef].s = {
-//           border: {
-//             top: { style: "thin", color: { rgb: "999999" } },
-//             bottom: { style: "thin", color: { rgb: "999999" } },
-//             left: { style: "thin", color: { rgb: "999999" } },
-//             right: { style: "thin", color: { rgb: "999999" } },
-//           },
-//         };
-
-//         // Title
-//         if (val === "JHS Timesheet Report") {
-//           ws[cellRef].s = {
-//             font: { bold: true, sz: 16, color: { rgb: "FFFFFF" } },
-//             alignment: { horizontal: "center" },
-//             fill: { fgColor: { rgb: "4472C4" } },
-//           };
-//         }
-
-//         // Section Headings
-//         if (
-//           val === "Employee Details" ||
-//           val === "Timesheet Data" ||
-//           val === "Employee Feedback"
-//         ) {
-//           ws[cellRef].s = {
-//             font: { bold: true, sz: 14, color: { rgb: "1F4E78" } },
-//             fill: { fgColor: { rgb: "DDEBF7" } },
-//           };
-//         }
-
-//         // Header Rows
-//         if (
-//           wsData[R - 1] &&
-//           (wsData[R - 1][0] === "Employee Details" ||
-//             wsData[R - 1][0] === "Timesheet Data" ||
-//             wsData[R - 1][0] === "Employee Feedback")
-//         ) {
-//           ws[cellRef].s = {
-//             font: { bold: true },
-//             fill: { fgColor: { rgb: "E2EFDA" } },
-//           };
-//         }
-//       }
-//     }
-
-//     // ✅ 8️⃣ Auto column width
-//     const colWidths = [];
-//     const dataRows = wsData.filter(Boolean);
-//     for (let i = 0; i < (dataRows[0]?.length || 0); i++) {
-//       const maxLen = dataRows.reduce(
-//         (max, row) => Math.max(max, (row[i] ? String(row[i]).length : 0)),
-//         10
-//       );
-//       colWidths.push({ wch: maxLen + 3 });
-//     }
-//     ws["!cols"] = colWidths;
-
-//     // ✅ 9️⃣ Save file
-//     const wb = XLSX.utils.book_new();
-//     XLSX.utils.book_append_sheet(wb, ws, "Timesheet Report");
-
-//     const fileName = `Timesheet_${empDetails["Employee ID"] || "user"}_${new Date()
-//       .toISOString()
-//       .split("T")[0]}.xlsx`;
-
-//     XLSX.writeFile(wb, fileName);
-
-//     showPopup("✅ Timesheet exported successfully (Row-wise layout)!");
-//   } catch (err) {
-//     console.error("exportTimesheetToExcel error", err);
-//     showPopup("❌ Failed to export Excel", true);
-//   }
-// }
-
-function getEmployeeInfoForExport() {
-    return {
-        'Employee ID': document.getElementById('employeeId').value || '',
-        'Employee Name': document.getElementById('employeeName').value || '',
-        'Designation': document.getElementById('designation').value || '',
-        'Gender': document.getElementById('gender').value || '',
-        'Partner': document.getElementById('partner').value || '',
-        'Reporting Manager': document.getElementById('reportingManager').value || '',
-        'S.No': '',
-        'Date': '',
-        'Work': '',
-        'Project Start Time': '',
-        'Project End Time': '',
-        'Client': '',
-        'Project': '',
-        'Project Code': '',
-        'Reporting Manager Entry': '',
-        'Activity': '',
-        'Project Hours': '',
-        'Billable': '',
-        'Remarks': '',
-        '3 HITS': '',
-        '3 MISSES': '',
-        'FEEDBACK FOR HR': '',
-        'FEEDBACK FOR IT': '',
-        'FEEDBACK FOR CRM': '',
-        'FEEDBACK FOR OTHERS': ''
-    };
-}
-
-function exportTimesheetToExcel() {
-    const employeeInfo = getEmployeeInfoForExport();
-    const wb = XLSX.utils.book_new();
-
-    // same columns as the downloadable template, so an export can be edited and uploaded again
-    const columns = [
-        "employeeId","employeeName","designation","gender","partner","reportingManager",
-        "date","location","projectStartTime","projectEndTime",
-        "client","project","projectCode","reportingManagerEntry","activity",
-        "projectHours","remarks",
-        "hits","misses","feedback_hr","feedback_it","feedback_crm","feedback_others"
-    ];
-
-    const headersPretty = [
-        "Employee ID","Employee Name","Designation","Gender","Partner","Reporting Manager",
-        "Date","Work","Project Start Time","Project End Time",
-        "Client","Project","Project Code","Reporting Manager Entry","Activity",
-        "Project Hours","Remarks",
-        "3 HITS","3 MISSES","Feedback for HR","Feedback for IT","Feedback for CRM","Feedback for Others"
-    ];
-
-    let cleanedRows = [];
-    const rows = document.querySelectorAll(".timesheet-section tbody tr");
-
-    rows.forEach((row) => {
-        const date            = row.querySelector('.date-field')?.value?.trim() || "";
-        const location        = row.querySelector('.location-select')?.value || "";
-        const projectStartTime = row.querySelector('.project-start')?.value || "";
-        const projectEndTime   = row.querySelector('.project-end')?.value || "";
-        const client          = getFieldValue(row, '.col-client') || "";
-        const project          = getFieldValue(row, '.col-project') || "";
-        const projectCode     = getFieldValue(row, '.col-project-code') || "";
-        const reportingMgr    = row.querySelector('.reporting-manager-field')?.value || "";
-        const activity        = row.querySelector('.activity-field')?.value || "";
-        const projectHours    = row.querySelector('.project-hours-field')?.value || "";
-        const remarks         = row.querySelector('.remarks-field')?.value || "";
-
+// // Exports the timesheet currently on screen as a workbook laid out exactly like the
+// downloadable template — same columns and the same dropdowns (Work, Client, Project,
+// Project Code, Billable, Lunch, Travel) — so it can be edited and uploaded again.
+async function exportTimesheetToExcel() {
+    const rows = [];
+    document.querySelectorAll(".timesheet-section tbody tr").forEach((row) => {
+        const date    = row.querySelector('.date-field')?.value?.trim() || "";
+        const client  = getFieldValue(row, '.col-client') || "";
+        const project = getFieldValue(row, '.col-project') || "";
         if (!date && !project && !client) return;
-
-        cleanedRows.push({
-            employeeId: employeeInfo["Employee ID"],
-            employeeName: employeeInfo["Employee Name"],
-            designation: employeeInfo["Designation"],
-            gender: employeeInfo["Gender"],
-            partner: employeeInfo["Partner"],
-            reportingManager: employeeInfo["Reporting Manager"],
-            date, location, projectStartTime, projectEndTime,
-            client, project, projectCode,
-            reportingManagerEntry: reportingMgr,
-            activity, projectHours, remarks,
-            hits: document.getElementById("hits")?.value || "",
-            misses: document.getElementById("misses")?.value || "",
-            feedback_hr: document.getElementById("feedback_hr")?.value || "",
-            feedback_it: document.getElementById("feedback_it")?.value || "",
-            feedback_crm: document.getElementById("feedback_crm")?.value || "",
-            feedback_others: document.getElementById("feedback_others")?.value || ""
+        rows.push({
+            date,
+            location:  row.querySelector('.location-select')?.value || "",
+            start:     row.querySelector('.project-start')?.value || "",
+            end:       row.querySelector('.project-end')?.value || "",
+            client, project,
+            projectCode: getFieldValue(row, '.col-project-code') || "",
+            reportingManagerEntry: row.querySelector('.reporting-manager-field')?.value || "",
+            activity:  row.querySelector('.activity-field')?.value || "",
+            billable:  row.querySelector('.billable-select')?.value || "Yes",
+            lunch:     row.querySelector('.lunch-time-select')?.value || "None",
+            travel:    row.querySelector('.travel-time-select')?.value || "None",
+            remarks:   row.querySelector('.remarks-field')?.value || ""
         });
     });
-
-    if (cleanedRows.length === 0) { showPopup("No valid data to export!", true); return; }
-
-    const ws = XLSX.utils.json_to_sheet(cleanedRows, { header: columns });
-    XLSX.utils.sheet_add_aoa(ws, [headersPretty], { origin: "A1" });
-    const fileName = `Timesheet_${employeeInfo["Employee ID"]}_${new Date().toISOString().split("T")[0]}.xlsx`;
-    XLSX.utils.book_append_sheet(wb, ws, "Timesheet");
-    XLSX.writeFile(wb, fileName);
-    showPopup("Timesheet exported successfully!");
+    if (rows.length === 0) { showPopup("No valid data to export!", true); return; }
+    await _buildAndDownloadWorkbook({
+        rows,
+        hits: document.getElementById("hits")?.value || "",
+        misses: document.getElementById("misses")?.value || "",
+        feedback_hr: document.getElementById("feedback_hr")?.value || "",
+        feedback_it: document.getElementById("feedback_it")?.value || "",
+        feedback_crm: document.getElementById("feedback_crm")?.value || "",
+        feedback_others: document.getElementById("feedback_others")?.value || ""
+    });
 }
 
 
@@ -5061,8 +4810,13 @@ window.toggleIdleTimeFields = toggleIdleTimeFields;
 // actually made it into the downloaded file. ExcelJS writes real, enforced
 // dropdown validation (errorStyle: 'error' rejects anything typed that isn't
 // in the list), matching the dropdown fields in the timesheet app itself.
-async function downloadSampleTemplate() {
-  if (!_selectedCycle) {
+async function downloadSampleTemplate() { return _buildAndDownloadWorkbook(null); }
+
+// exportData === null -> blank template for the selected cycle (one row per date);
+// otherwise -> the on-screen rows, written with the same dropdowns as the template.
+async function _buildAndDownloadWorkbook(exportData) {
+  const exportRows = exportData ? exportData.rows : null;
+  if (!exportRows && !_selectedCycle) {
     showPopup('Please select a payroll cycle first.', true);
     return;
   }
@@ -5083,8 +4837,15 @@ async function downloadSampleTemplate() {
     const partner     = document.getElementById('partner')?.value || '';
     const repManager  = document.getElementById('reportingManager')?.value || '';
 
-    const start = new Date(_selectedCycle.start_date);
-    const end   = new Date(_selectedCycle.end_date);
+    let start, end;
+    if (_selectedCycle) {
+      start = new Date(_selectedCycle.start_date);
+      end   = new Date(_selectedCycle.end_date);
+    } else {
+      const ds = exportRows.map(r => new Date(r.date)).filter(d => !isNaN(d)).sort((a, b) => a - b);
+      start = ds[0] || new Date();
+      end   = ds[ds.length - 1] || start;
+    }
 
     const wb = new ExcelJS.Workbook();
     const ws = wb.addWorksheet('Timesheet');
@@ -5108,6 +4869,27 @@ async function downloadSampleTemplate() {
 
     let curr = new Date(start);
     let lastDateRow = 1;
+
+    const toDayFraction = (hhmm) => {
+      const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || '');
+      return m ? (Number(m[1]) * 60 + Number(m[2])) / 1440 : '';
+    };
+    if (exportRows) {
+      exportRows.forEach(r => {
+        const rIdx = ws.rowCount + 1;
+        const hF = `IF(AND(I${rIdx}<>"",J${rIdx}<>""),(J${rIdx}-I${rIdx})*24,"")`;
+        ws.addRow([
+          empId, empName, designation, gender, partner, repManager,
+          r.date, r.location, toDayFraction(r.start), toDayFraction(r.end),
+          r.client, r.project, r.projectCode, r.reportingManagerEntry || repManager, r.activity,
+          { formula: hF }, r.billable, r.lunch || 'None', r.travel || 'None', r.remarks,
+          exportData.hits, exportData.misses, exportData.feedback_hr, exportData.feedback_it,
+          exportData.feedback_crm, exportData.feedback_others
+        ]);
+      });
+      lastDateRow = ws.rowCount;
+      curr = new Date(end.getTime() + 86400000); // skip the date-row loop below
+    }
 
     while (curr <= end) {
       const rIdx     = ws.rowCount + 1;
@@ -5146,6 +4928,7 @@ async function downloadSampleTemplate() {
     const dateValues = [];
     let d = new Date(start);
     while (d <= end) { dateValues.push(d.toISOString().split('T')[0]); d.setDate(d.getDate() + 1); }
+    if (exportRows) exportRows.forEach(r => { if (r.date && !dateValues.includes(r.date)) dateValues.push(r.date); });
 
     const locations = ['Office','Client Site','Work From Home','Field Work','Leave','PHY','Week Off'];
     const billable  = ['Yes','No'];
@@ -5329,7 +5112,7 @@ async function downloadSampleTemplate() {
     // Applied across the full buffer range (not just the cycle's date rows) so
     // extra/inserted rows compute the code too, not just the original dates. ──
     if (!freeTextClientProject) {
-      for (let r = 2; r <= bufferRows; r++) {
+      for (let r = (exportRows ? lastDateRow + 1 : 2); r <= bufferRows; r++) {
         ws.getCell(`M${r}`).value = {
           formula: `IF(K${r}="Other","Other",IFERROR(VLOOKUP(L${r},MetadataLists!$X$2:$Y$${lookupEnd},2,FALSE),""))`
         };
@@ -5372,7 +5155,7 @@ async function downloadSampleTemplate() {
       // row-level protection covers the whole row so that paste succeeds.
       ws.getRow(r).protection = { locked: false };
     }
-    await ws.protect('', {
+    if (!exportRows) await ws.protect('', {
       selectLockedCells: true,
       selectUnlockedCells: true,
       formatCells: false, formatColumns: false, formatRows: false,
@@ -5391,8 +5174,10 @@ async function downloadSampleTemplate() {
     const widths = [12,18,14,10,14,18,12,16,12,12,16,20,14,20,16,12,10,10,10,22,16,16,20,20,20,20];
     widths.forEach((w, i) => { ws.getColumn(i + 1).width = w; });
 
-    const cycleLabel = _selectedCycle.cycle_label.replace(/[^a-zA-Z0-9]/g, '_');
-    const fileName   = `Timesheet_Template_${empId}_${cycleLabel}.xlsx`;
+    const cycleLabel = _selectedCycle ? _selectedCycle.cycle_label.replace(/[^a-zA-Z0-9]/g, '_') : '';
+    const fileName   = exportRows
+      ? `Timesheet_${empId}_${new Date().toISOString().split('T')[0]}.xlsx`
+      : `Timesheet_Template_${empId}_${cycleLabel}.xlsx`;
 
     const buffer = await wb.xlsx.writeBuffer();
     const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
@@ -5405,7 +5190,7 @@ async function downloadSampleTemplate() {
     a.remove();
     URL.revokeObjectURL(url);
 
-    showPopup(`Template downloaded: ${fileName}`);
+    showPopup(exportRows ? 'Timesheet exported successfully!' : `Template downloaded: ${fileName}`);
 
   } catch (err) {
     console.error('downloadSampleTemplate error:', err);
@@ -5413,6 +5198,7 @@ async function downloadSampleTemplate() {
   }
 }
 window.downloadSampleTemplate = downloadSampleTemplate;
+window.exportTimesheetToExcel = exportTimesheetToExcel;
 
 
 /* End of file */
