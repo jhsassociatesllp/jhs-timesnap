@@ -34,9 +34,6 @@ const FREE_TEXT_PARTNER_CODE = "JHS01";
 // partner — keep in sync with FREE_TEXT_EMPLOYEE_CODES in backend/timesheet/router.py.
 const FREE_TEXT_EMPLOYEE_CODES = new Set(["JHS1562"]);
 window._freeTextClientProject = false;
-// Only employees whose partner is JHS01 get the fixed SS-team Project Code dropdown;
-// other free-text employees (e.g. JHS1562) type Project Code freely.
-window._sharedServicesCodes = false;
 
 // Shared-services (JHS01) employees pick Project Code from this fixed list
 // instead of typing it freely — Client/Project stay plain typed fields for
@@ -157,8 +154,6 @@ async function loadEmployeeProjects() {
       window._freeTextClientProject =
         (employeeProjects.partner_emp_code || "").trim().toUpperCase() === FREE_TEXT_PARTNER_CODE ||
         FREE_TEXT_EMPLOYEE_CODES.has((loggedInEmployeeId || "").trim().toUpperCase());
-      window._sharedServicesCodes =
-        (employeeProjects.partner_emp_code || "").trim().toUpperCase() === FREE_TEXT_PARTNER_CODE;
       console.log("✅ Employee projects loaded:", employeeProjects);
        console.log("📊 Clients:", employeeProjects.clients);
   console.log("📊 Projects by client:", employeeProjects.projects_by_client);
@@ -1387,21 +1382,6 @@ function createReadonlyProjectCode(value = "", placeholder = "Auto-filled") {
 // free-text input (with a button to switch back). Used for JHS01 employees
 // in the table row and both modal population paths (openModal/editHistoryRow).
 function createSharedServicesProjectCode(currentValue = "", inputId = null) {
-  if (!window._sharedServicesCodes) {
-    // Not a JHS01 employee: plain typed Project Code, no SS-team list.
-    const wrapper = document.createElement("div");
-    wrapper.style.width = "100%";
-    const input = document.createElement("input");
-    input.type = "text";
-    input.className = "project-code form-input";
-    if (inputId) input.id = inputId;
-    input.placeholder = "Enter Project Code";
-    input.value = currentValue || "";
-    input.style.width = "100%";
-    input.addEventListener("input", updateSummary);
-    wrapper.appendChild(input);
-    return wrapper;
-  }
   const wrapper = document.createElement("div");
   wrapper.style.width = "100%";
 
@@ -5286,7 +5266,7 @@ async function downloadSampleTemplate() {
 
     // Shared-services (free-text partner) Project Code options — the fixed
     // SS-team list plus "Type Here", mirroring the app's dropdown.
-    const ssProjectCodeOptions = (freeTextClientProject && window._sharedServicesCodes)
+    const ssProjectCodeOptions = freeTextClientProject
       ? [...SHARED_SERVICES_PROJECT_CODES, SHARED_SERVICES_TYPE_HERE]
       : [];
     metaWS.getCell(1, 27).value = 'SSProjectCodes';
@@ -5355,7 +5335,7 @@ async function downloadSampleTemplate() {
     // Non-strict: shows the SS-team list as a dropdown but doesn't reject
     // typed text, so "Type Here" behaves the same as it does in the app —
     // pick a preset, or just type over it with anything else.
-    const dvSSProjectCode = (freeTextClientProject && window._sharedServicesCodes) ? {
+    const dvSSProjectCode = freeTextClientProject ? {
       type: 'list',
       allowBlank: true,
       showErrorMessage: false,
