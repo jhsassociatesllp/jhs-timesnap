@@ -153,7 +153,9 @@ async function loadEmployeeProjects() {
       employeeProjects = await res.json();
       window._freeTextClientProject =
         (employeeProjects.partner_emp_code || "").trim().toUpperCase() === FREE_TEXT_PARTNER_CODE ||
-        FREE_TEXT_EMPLOYEE_CODES.has((loggedInEmployeeId || "").trim().toUpperCase());
+        FREE_TEXT_EMPLOYEE_CODES.has((loggedInEmployeeId || "").trim().toUpperCase()) ||
+        // employees whose partner is Huzefa Unwala
+        (employeeProjects.partner_name || "").toLowerCase().includes("unwala");
       console.log("✅ Employee projects loaded:", employeeProjects);
        console.log("📊 Clients:", employeeProjects.clients);
   console.log("📊 Projects by client:", employeeProjects.projects_by_client);
