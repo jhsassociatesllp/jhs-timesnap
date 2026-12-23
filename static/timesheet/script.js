@@ -3714,7 +3714,7 @@ function pasteRow(button) {
 
 
 
-// // Exports the timesheet currently on screen as a workbook laid out exactly like the
+// Exports the timesheet currently on screen as a workbook laid out exactly like the
 // downloadable template — same columns and the same dropdowns (Work, Client, Project,
 // Project Code, Billable, Lunch, Travel) — so it can be edited and uploaded again.
 async function exportTimesheetToExcel() {
