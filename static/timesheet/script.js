@@ -32,7 +32,7 @@ let employeeProjects = {
 const FREE_TEXT_PARTNER_CODE = "JHS01";
 // Individual employees exempted the same way regardless of their actual
 // partner — keep in sync with FREE_TEXT_EMPLOYEE_CODES in backend/timesheet/router.py.
-const FREE_TEXT_EMPLOYEE_CODES = new Set(["JHS1562"]);
+const FREE_TEXT_EMPLOYEE_CODES = new Set(["JHS1562", "JHS963", "JHS1630"]);
 window._freeTextClientProject = false;
 
 // Shared-services (JHS01) employees pick Project Code from this fixed list
