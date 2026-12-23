@@ -14,7 +14,7 @@ from typing import Set
 # Partner whose employees have no fixed client/project list; their fields are free-typed in the classic app.
 FREE_TEXT_PARTNER_CODE = "JHS01"
 # Individual employees exempted the same way regardless of their partner.
-FREE_TEXT_EMPLOYEE_CODES = {"JHS1562"}
+FREE_TEXT_EMPLOYEE_CODES = {"JHS1562", "JHS963", "JHS1630"}
 
 CONFIG_ID = "timesheet"
 

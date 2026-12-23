@@ -60,10 +60,21 @@ router = APIRouter(prefix="/timesheet", tags=["Timesheet"])
 from backend.timesheet.scope import FREE_TEXT_EMPLOYEE_CODES, FREE_TEXT_PARTNER_CODE  # noqa: E402  (shared with the new timesheet)
 
 
-def _is_free_text_employee(emp_code: str, partner_code: str) -> bool:
+# Employees whose partner (the "Partner" name on their record) is one of these
+# also use free-typed Client/Project and the shared-services Project Code list.
+FREE_TEXT_PARTNER_NAME_KEYS = ("unwala",)
+
+
+def _is_free_text_partner_name(partner_name: str) -> bool:
+    name = (partner_name or "").strip().lower()
+    return bool(name) and any(k in name for k in FREE_TEXT_PARTNER_NAME_KEYS)
+
+
+def _is_free_text_employee(emp_code: str, partner_code: str, partner_name: str = "") -> bool:
     return (
         (partner_code or "").strip().upper() == FREE_TEXT_PARTNER_CODE
         or (emp_code or "").strip().upper() in FREE_TEXT_EMPLOYEE_CODES
+        or _is_free_text_partner_name(partner_name)
     )
 
 # Locations that mean "not a working day" — lunch time / project code aren't
@@ -453,7 +464,7 @@ async def submit_timesheet(
     # project in their assigned list) is exempt from the PL-prefix rule too,
     # but must have its Project Code literally set to "Other".
     submit_partner_code = str((submit_employee.get("PartnerEmpCode", "") if submit_employee else "") or "").strip().upper()
-    if not _is_free_text_employee(emp_id, submit_partner_code):
+    if not _is_free_text_employee(emp_id, submit_partner_code, str((submit_employee or {}).get("Partner", "") or "")):
         code_errors = []
         for i, entry in enumerate(validation_entries):
             if (entry.get("location", "") or "").strip() in DAY_OFF_LOCATIONS:
@@ -492,9 +503,9 @@ async def submit_timesheet(
     # exempt. Entry dates are NOT checked against the plan's task window —
     # only whether a matching plan exists.
     is_tl = bool(reporting_managers_collection.find_one({"ReportingEmpCode": emp_id.strip().upper()}))
-    employee = employee_details_collection.find_one({"EmpID": emp_id.strip().upper()}, {"_id": 0, "PartnerEmpCode": 1})
+    employee = employee_details_collection.find_one({"EmpID": emp_id.strip().upper()}, {"_id": 0, "PartnerEmpCode": 1, "Partner": 1})
     partner_code = str((employee.get("PartnerEmpCode", "") if employee else "") or "").strip().upper()
-    if is_tl and not _is_free_text_employee(emp_id, partner_code):
+    if is_tl and not _is_free_text_employee(emp_id, partner_code, str((employee or {}).get("Partner", "") or "")):
         plan_cache = {}
         plan_errors = []
         for entry in validation_entries:
@@ -859,6 +870,7 @@ async def get_employee_projects(employee_id: str, current_user: str = Depends(ge
         "clients": sorted(projects_by_client.keys()),
         "projects_by_client": projects_by_client,
         "partner_emp_code": partner_code,
+        "partner_name": str(employee.get("Partner", "") or "").strip(),
     }
 
 

@@ -32,7 +32,7 @@ let employeeProjects = {
 const FREE_TEXT_PARTNER_CODE = "JHS01";
 // Individual employees exempted the same way regardless of their actual
 // partner — keep in sync with FREE_TEXT_EMPLOYEE_CODES in backend/timesheet/router.py.
-const FREE_TEXT_EMPLOYEE_CODES = new Set(["JHS1562"]);
+const FREE_TEXT_EMPLOYEE_CODES = new Set(["JHS1562", "JHS963", "JHS1630"]);
 window._freeTextClientProject = false;
 
 // Shared-services (JHS01) employees pick Project Code from this fixed list
@@ -153,7 +153,9 @@ async function loadEmployeeProjects() {
       employeeProjects = await res.json();
       window._freeTextClientProject =
         (employeeProjects.partner_emp_code || "").trim().toUpperCase() === FREE_TEXT_PARTNER_CODE ||
-        FREE_TEXT_EMPLOYEE_CODES.has((loggedInEmployeeId || "").trim().toUpperCase());
+        FREE_TEXT_EMPLOYEE_CODES.has((loggedInEmployeeId || "").trim().toUpperCase()) ||
+        // employees whose partner is Huzefa Unwala
+        (employeeProjects.partner_name || "").toLowerCase().includes("unwala");
       console.log("✅ Employee projects loaded:", employeeProjects);
        console.log("📊 Clients:", employeeProjects.clients);
   console.log("📊 Projects by client:", employeeProjects.projects_by_client);
@@ -3938,7 +3940,7 @@ function exportTimesheetToExcel() {
     // same columns as the downloadable template, so an export can be edited and uploaded again
     const columns = [
         "employeeId","employeeName","designation","gender","partner","reportingManager",
-        "date","location",
+        "date","location","projectStartTime","projectEndTime",
         "client","project","projectCode","reportingManagerEntry","activity",
         "projectHours","remarks",
         "hits","misses","feedback_hr","feedback_it","feedback_crm","feedback_others"
@@ -3946,7 +3948,7 @@ function exportTimesheetToExcel() {
 
     const headersPretty = [
         "Employee ID","Employee Name","Designation","Gender","Partner","Reporting Manager",
-        "Date","Work",
+        "Date","Work","Project Start Time","Project End Time",
         "Client","Project","Project Code","Reporting Manager Entry","Activity",
         "Project Hours","Remarks",
         "3 HITS","3 MISSES","Feedback for HR","Feedback for IT","Feedback for CRM","Feedback for Others"
@@ -3958,6 +3960,8 @@ function exportTimesheetToExcel() {
     rows.forEach((row) => {
         const date            = row.querySelector('.date-field')?.value?.trim() || "";
         const location        = row.querySelector('.location-select')?.value || "";
+        const projectStartTime = row.querySelector('.project-start')?.value || "";
+        const projectEndTime   = row.querySelector('.project-end')?.value || "";
         const client          = getFieldValue(row, '.col-client') || "";
         const project          = getFieldValue(row, '.col-project') || "";
         const projectCode     = getFieldValue(row, '.col-project-code') || "";
@@ -3975,7 +3979,7 @@ function exportTimesheetToExcel() {
             gender: employeeInfo["Gender"],
             partner: employeeInfo["Partner"],
             reportingManager: employeeInfo["Reporting Manager"],
-            date, location,
+            date, location, projectStartTime, projectEndTime,
             client, project, projectCode,
             reportingManagerEntry: reportingMgr,
             activity, projectHours, remarks,
@@ -4007,7 +4011,7 @@ function exportHistoryToExcel() {
 
     const columns = [
         "employeeId","employeeName","designation","gender","partner","reportingManager",
-        "date","location",
+        "date","location","projectStartTime","projectEndTime",
         "client","project","projectCode","reportingManagerEntry","activity",
         "projectHours","remarks",
         "hits","misses","feedback_hr","feedback_it","feedback_crm","feedback_others",
@@ -4016,7 +4020,7 @@ function exportHistoryToExcel() {
 
     const headersPretty = [
         "Employee ID","Employee Name","Designation","Gender","Partner","Reporting Manager",
-        "Date","Work",
+        "Date","Work","Project Start Time","Project End Time",
         "Client","Project","Project Code","Reporting Manager Entry","Activity",
         "Project Hours","Remarks",
         "3 HITS","3 MISSES","Feedback for HR","Feedback for IT","Feedback for CRM","Feedback for Others",
@@ -4032,6 +4036,8 @@ function exportHistoryToExcel() {
         reportingManager: row.reportingManager || "",
         date: row.date || "",
         location: row.location || "",
+        projectStartTime: row.projectStartTime || "",
+        projectEndTime: row.projectEndTime || "",
         client: row.client || "",
         project: row.project || "",
         projectCode: row.projectCode || "",
