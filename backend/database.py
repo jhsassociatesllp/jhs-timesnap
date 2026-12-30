@@ -25,6 +25,8 @@ referral_db   = _client["Buddy_Referral"]     # buddy_* collections + buddy_refe
 compliance_db = _client["Compliance_Table"]   # compliance_calendar_items
 employee_form_db = _client["Employee_Application_Form"]  # employee_application_forms
 
+acknowledgement_db = _client["Acknowledgement"]  # ID_acknowledgement, Welcomekit_acknowledgement
+
 # ── shared collections ────────────────────────────────────────────────────────
 sessions_collection           = db["sessions"]
 employee_details_collection   = db["Employee_details"]

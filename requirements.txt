@@ -47,3 +47,4 @@ rank-bm25==0.2.2
 PyMySQL>=1.1.1
 DBUtils>=3.1.0
 
+pypdfium2>=4.30
